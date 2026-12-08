@@ -1668,11 +1668,10 @@ local function BuildEnragePage()
 		end
 	end
 
-	local hint = Label(c, "The marker and the \"Enrage\" voice are played by the game itself, so they work in combat inside "
-		.. "dungeons. \"Enrage\" knows the Season 2 enrages by spell (Mother's Wrath on the Den of Nalorakk bears and the rest) "
-		.. "and needs enemy nameplates on; while it is set up, \"Soothe\" stays quiet. The list and \"Soothe\" need the addon to "
-		.. "read the mob: they always work out of combat and in the open world, and in dungeon combat only when the marker's "
-		.. "size can be read. /mtr enragedebug shows what each nameplate reports.", 0, -302,
+	local hint = Label(c, "In dungeon combat the game hides enemy buffs from addons, so there the nameplate marker shows which "
+		.. "mob to Soothe (with three Matriarchs, the one with the icon) and \"Enrage\" tells you when: both are drawn and played "
+		.. "by the game itself. \"Enrage\" knows the Season 2 enrages by spell. Needs enemy nameplates on. The list and "
+		.. "\"Soothe\" only work where the addon can read the mob: out of combat and in the open world.", 0, -302,
 		"GameFontHighlightSmall")
 	hint:SetPoint("TOPRIGHT", 0, -302)
 	hint:SetJustifyH("LEFT")

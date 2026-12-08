@@ -113,7 +113,7 @@ ns.defaults = {
 	enrageMarker = true, -- Soothe icon over the enraged mob's nameplate
 	enrageMarkerSize = 40,
 	enrageMarkerSide = "right", -- right | left | above | below the nameplate, clear of the raid markers
-	enrageRecord = true, -- temporarily note what the client returns in combat into MonroTrackerDB.enrageLog (see /mtr enragelog)
+	enrageRecord = false, -- note what the client returns in combat into MonroTrackerDB.enrageLog (see /mtr enragelog)
 	enrageMarkerFilter = "mine", -- mine: only enrages your class can remove | any: every dispellable buff (Magic too)
 	enrageWidth = 230,
 	enrageRows = 4, -- mobs listed at once
@@ -186,6 +186,16 @@ eventFrame:SetScript("OnEvent", function(self, event, arg1)
 		if old.bsLowFontSize == nil and type(old.bsSize) == "number" then
 			old.bsLowFontSize = math.max(12, math.floor(old.bsSize * 0.34 + 0.5))
 		end
+		-- 2026-12-08: the enrage log answered its question (in dungeon combat every enemy buff read is refused), so recording
+		-- stops and the log goes. The short-lived "spells" marker filter is gone too (it errored on enemies in combat).
+		if not old.enrageLogRetired then
+			old.enrageLogRetired = true
+			old.enrageRecord, old.enrageLog = nil, nil
+		end
+		if old.enrageMarkerFilter == "spells" then
+			old.enrageMarkerFilter = nil
+		end
+		old.enrageSpellMarker = nil
 		ApplyDefaults(MonroTrackerDB, ns.defaults)
 		ns.db = MonroTrackerDB
 		if ns.InitDisplay then

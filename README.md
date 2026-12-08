@@ -203,8 +203,14 @@ enraged longest first, so you know which one to cast it on.
 - **The marker is drawn by the game, not by the addon.** Every enemy nameplate gets an aura container, the same engine
   mechanism Plater, EllesmereUI and MiniAuras use for enemy buffs. Its filter is evaluated by the game, so it keeps working
   in combat inside a dungeon, where addons are not allowed to read an enemy's buffs. It shows the dispellable buff's own icon
-  with an orange pulsing border. **Marker shows** picks the filter: *Enrages I can Soothe* (default, the buffs your group can
-  dispel) or *Any dispellable buff* (Magic ones too), the fallback if the first shows nothing.
+  with an orange pulsing border. **Marker shows** picks the filter: *Enrages I can Soothe* (default, the buffs the game says
+  your group can dispel) or *Any dispellable buff* (Magic ones too), the fallback if the first shows nothing.
+- **The marker cannot match spell IDs.** Blizzard's aura container only applies a spell-ID list to buffs on a unit you can
+  assist, so on an enemy it would let every buff through. A version that tried it (December 2026) was followed by "Your
+  AddOns are experiencing a large number of errors" on the first Den of Nalorakk Mythic+ pack, and was removed. The spell IDs stay
+  with the "Enrage" voice, which the game matches itself.
+- **In dungeon combat the marker is what tells identical mobs apart.** With three Territorial Matriarchs up, "Enrage" says
+  *when*, and the icon beside one of the three nameplates says *which*.
 - **The list and the voice need the addon to know which mob is enraged.** It tries four ways, from the most direct:
   1. **The buff's dispel type, read as a colour** (the technique the Plater "Purge & Soothe" mod uses): the colour goes through
      a curve that is opaque for Enrage and transparent for everything else. Readable out of combat and in the open world;
@@ -213,15 +219,21 @@ enraged longest first, so you know which one to cast it on.
      buff's details are hidden, but only for spells the client classes as readable.
   3. **A Season 2 enrage spell seen in a `UNIT_AURA` payload**, when the payload is not hidden.
   4. **The marker's size.** A marker that holds an icon is wider than an empty one.
-  Which of the last three the client allows in dungeon combat is not known in advance. If none does, the list and voice stay
-  off there and the marker still does the job.
-- **Diagnostics.** While `enrageRecord` is on (the default for now), every couple of seconds in combat the addon notes what
+  **In dungeon combat none of them works** (recorded in Den of Nalorakk, normal and Mythic+, December 2026): the game
+  refuses every enemy buff read with "Auras cannot be accessed when secret", and even the marker's size comes back hidden.
+  So the list and "Soothe" only work out of combat and in the open world, and in dungeons the marker and "Enrage" do the job.
+- **Diagnostics.** While `enrageRecord` is on (off by default since the question above was answered), every couple of seconds in combat the addon notes what
   each query returned on each hostile nameplate (hidden or not, the marker's size, each spell's secrecy class) into its saved
   settings. The game writes it out on `/reload` or logout. `/mtr enragelog` shows how much is recorded; `clear`, `on` and
   `off` control it. Hidden values are never stored.
 - `/mtr enragedebug` prints, per enemy nameplate, how many buffs it has, the colour each buff gives (or "hidden"), the
   buff's spell ID and name where the client lets the addon read them, and the marker container's size, which is the first
-  thing to check when a mob is missing. Its first lines also say whether the "Enrage" voice is registered in this dungeon.
+  thing to check when a mob is missing. Its first lines also say whether the "Enrage" voice is registered in this dungeon,
+  and list the errors the panel caught.
+- **Errors are caught, not thrown.** Everything the panel runs from an event, its timer or the marker's buttons goes through
+  a guard, so a fault in dungeon combat cannot repeat into the game's "large number of errors" warning. The first one is
+  printed in chat once combat ends, and up to five kinds are kept with their counts in the saved settings
+  (`MonroTrackerDB.enrageErrors`); `/mtr enragelog clear` empties them.
 - Every Season 2 Mythic+ mob with an enrage is listed in [docs/midnight-s2-enrages.md](docs/midnight-s2-enrages.md), to use as a
   test list in game.
 - It is a display, not a button: targeting and casting are protected actions an addon cannot do for you in combat, so use

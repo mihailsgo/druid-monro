@@ -85,6 +85,46 @@ local function IsSecret(v)
 	return issecretvalue ~= nil and issecretvalue(v)
 end
 
+-- Caught errors -------------------------------------------------------------------
+-- Everything this module runs from an event, the ticker or the engine's button callback goes through Guard. An error is
+-- counted and its first few kinds are kept in MonroTrackerDB.enrageErrors (the game writes it on /reload or logout) instead of
+-- reaching the game's error handler: in dungeon combat a fault here repeats on every tick and every nameplate, and that is
+-- what brings up "Your AddOns are experiencing a large number of errors". The first one is printed once combat ends, and
+-- /mtr enragedebug lists them.
+local MAX_ERROR_KINDS = 5
+local errorsCaught = 0 -- this session
+local errorNotice -- the first error's text until it has been printed
+
+local function Remember(err)
+	local msg = IsSecret(err) and "(error text hidden)" or tostring(err)
+	msg = msg:sub(1, 300)
+	errorsCaught = errorsCaught + 1
+	if errorsCaught == 1 then
+		errorNotice = msg
+	end
+	local db = ns.db
+	if not db then
+		return
+	end
+	local list = type(db.enrageErrors) == "table" and db.enrageErrors or {}
+	db.enrageErrors = list
+	local now = date("%Y-%m-%d %H:%M:%S")
+	for _, e in ipairs(list) do
+		if e.msg == msg then
+			e.count, e.last = (e.count or 0) + 1, now
+			return
+		end
+	end
+	if #list < MAX_ERROR_KINDS then
+		list[#list + 1] = { msg = msg, count = 1, first = now, last = now }
+	end
+end
+
+-- Runs fn(...) and keeps any error; true when it ran cleanly.
+local function Guard(fn, ...)
+	return (xpcall(fn, Remember, ...))
+end
+
 local function SootheIcon()
 	return C_Spell.GetSpellTexture(SOOTHE) or SOOTHE_FALLBACK_ICON
 end
@@ -452,6 +492,11 @@ end
 -- So each nameplate gets a container that shows only the dispellable buffs, as the buff's own icon with an orange pulsing
 -- border, next to the plate. "mine" is the buffs your group can dispel (enrages, for a Druid with Soothe); "any" is every
 -- dispellable buff, Magic ones included.
+-- Not a spell-ID list (candidateFilters.includeSpellIDs): Blizzard's container only applies one to the buffs of a unit you can
+-- assist, so on an enemy it lets every buff through, and in Den of Nalorakk Mythic+ (2026-12-08) giving enemy markers one came
+-- with a flood of errors. The spell IDs stay with the "Enrage" voice, which the engine matches itself.
+-- What is known about a container (its plate, size, filter, whether it is shown) is kept in a plain table, never on the frame:
+-- while auras are secret the engine's buttons are forbidden, and fields stored on them can no longer be read.
 ns.MARKER_FILTERS = {
 	{ key = "mine", name = "Enrages I can Soothe" },
 	{ key = "any", name = "Any dispellable buff" },
@@ -465,7 +510,8 @@ local MARKER_MAX_ICONS = 2
 local MARKER_MIN_WIDTH = 4 -- an empty container is 1x1; with an icon in it, it is as wide as the icon
 local NO_UNIT = "none"
 
-local containers = {} -- unit token -> the aura container drawing that nameplate's marker
+-- unit token -> { frame = the aura container drawing that nameplate's marker, size, filter, plate, side, shown }
+local containers = {}
 local markerError -- why the engine marker could not be built, for /mtr enragedebug
 local markerFailedAt = -math.huge
 local MARKER_RETRY = 5 -- seconds before a refused container is tried again
@@ -554,10 +600,11 @@ local function CreateContainer(unit)
 			maxFrameCount = MARKER_MAX_ICONS,
 			sortMethod = AuraContainerSortMethod and AuraContainerSortMethod.AuraInstanceIDOnly,
 			sortDirection = AuraContainerSortDirection and AuraContainerSortDirection.Normal,
-			initializeFrame = InitMarkerButton,
+			initializeFrame = function(button)
+				Guard(InitMarkerButton, button)
+			end,
 			layout = GroupLayout(size),
 		})
-		c.size, c.filterKey = size, filter
 		return c
 	end)
 	if ok then
@@ -569,78 +616,95 @@ local function CreateContainer(unit)
 end
 
 -- Makes sure the unit's nameplate has its marker container, anchored to the plate and shown. What it draws is up to the
--- engine: nothing, until a buff matches the filter.
+-- engine: nothing, until a buff matches the filter. Runs for every nameplate on every tick, so it only touches the frame
+-- when something changed.
 function ShowMarker(unit)
 	if not ns.db.enrageMarker then
 		HideMarker(unit)
 		return
 	end
-	local c = containers[unit] or CreateContainer(unit)
-	if not c then
-		return
+	local m = containers[unit]
+	if not m then
+		local c = CreateContainer(unit)
+		if not c then
+			return
+		end
+		m = { frame = c, size = ns.db.enrageMarkerSize, filter = MarkerFilter(), shown = false }
+		containers[unit] = m
 	end
-	containers[unit] = c
+	local c = m.frame
 	local ok, plate = pcall(C_NamePlate.GetNamePlateForUnit, unit)
 	if not ok or not plate then
-		c:Hide()
-		c.plate = nil
+		HideMarker(unit)
 		return
 	end
 	local size, filter = ns.db.enrageMarkerSize, MarkerFilter()
-	if c.size ~= size then
-		pcall(c.SetAuraGroupLayout, c, MARKER_GROUP, GroupLayout(size))
-		c.size = size
+	if m.size ~= size then
+		Guard(c.SetAuraGroupLayout, c, MARKER_GROUP, GroupLayout(size))
+		m.size = size
 	end
-	if c.filterKey ~= filter then
-		pcall(c.SetAuraGroupFilterString, c, MARKER_GROUP, MARKER_FILTER_STRINGS[filter])
-		c.filterKey = filter
+	if m.filter ~= filter then
+		Guard(c.SetAuraGroupFilterString, c, MARKER_GROUP, MARKER_FILTER_STRINGS[filter])
+		m.filter = filter
 	end
 	local side = MARKER_ANCHORS[ns.db.enrageMarkerSide] and ns.db.enrageMarkerSide or "right"
-	if c.plate ~= plate or c.side ~= side then
+	if m.plate ~= plate or m.side ~= side then
 		local a = MARKER_ANCHORS[side]
-		c:ClearAllPoints()
-		if not pcall(c.SetPoint, c, a[1], plate, a[2], a[3], a[4]) then
-			c:Hide()
-			c.plate = nil
+		if not Guard(function()
+			c:ClearAllPoints()
+			c:SetPoint(a[1], plate, a[2], a[3], a[4])
+		end) then
+			HideMarker(unit)
 			return
 		end
-		c.plate, c.side = plate, side
+		m.plate, m.side = plate, side
 	end
-	if not c:IsShown() then
-		c:Show()
+	if not m.shown and Guard(c.Show, c) then
+		m.shown = true
 	end
 end
 
 function HideMarker(unit)
-	local c = containers[unit]
-	if c then
-		c:Hide()
-		c.plate = nil
+	local m = containers[unit]
+	if not m then
+		return
+	end
+	m.plate = nil
+	if m.shown then
+		m.shown = false
+		Guard(m.frame.Hide, m.frame)
 	end
 end
 
 -- A nameplate token now belongs to a different mob: the container only sees the token string, which has not changed, so
 -- it has to be pointed at nobody and back to notice.
 local function RefreshMarker(unit)
-	local c = containers[unit]
-	if c then
-		pcall(function()
-			c:SetUnit(NO_UNIT)
-			c:SetUnit(unit)
+	local m = containers[unit]
+	if m then
+		Guard(function()
+			m.frame:SetUnit(NO_UNIT)
+			m.frame:SetUnit(unit)
 		end)
-		c.plate = nil
+		m.plate = nil
 	end
+end
+
+-- The unit's marker size as text, for the diagnostics ("hidden" in dungeon combat).
+local function MarkerSize(m, show)
+	local okW, w = pcall(m.frame.GetWidth, m.frame)
+	local okH, h = pcall(m.frame.GetHeight, m.frame)
+	return ("%sx%s"):format(okW and show(w) or "ERR", okH and show(h) or "ERR")
 end
 
 -- Whether the unit's marker is currently holding an icon, judged by its size (an empty container is 1x1). Only trusted for
 -- "mine", where an icon means a Soothe-able buff; "any" would also count Magic buffs. Whether the size is readable and
 -- kept current in combat is what /mtr enragedebug shows.
 function MarkerShowsAura(unit)
-	local c = containers[unit]
-	if not c or MarkerFilter() ~= "mine" or not c:IsShown() then
+	local m = containers[unit]
+	if not m or not m.shown or MarkerFilter() ~= "mine" then
 		return false
 	end
-	local ok, width = pcall(c.GetWidth, c)
+	local ok, width = pcall(m.frame.GetWidth, m.frame)
 	return ok and type(width) == "number" and not IsSecret(width) and width > MARKER_MIN_WIDTH
 end
 
@@ -823,6 +887,11 @@ local function Update()
 	if Record then
 		pcall(Record, now)
 	end
+	if errorNotice and not InCombatLockdown() then
+		ns.Print(("the enrage panel caught an error (%d so far this session, kept quiet so the game does not flag your "
+			.. "addons): %s - /mtr enragedebug lists them"):format(errorsCaught, errorNotice))
+		errorNotice = nil
+	end
 end
 
 -- Re-styles the panel (settings changed) and refreshes it.
@@ -857,13 +926,10 @@ local function DebugUnit(unit)
 	print(("  %s: hostile=%s dead=%s | buffs=%s | verdict=%s | in panel=%s"):format(unit, Shown(attackable), Shown(dead),
 		ids and tostring(n) or ("ERR " .. tostring(n)), tostring(verdict), tostring(mobs[unit] ~= nil)))
 	-- The engine marker: its container, and its size, which grows past 1x1 when it holds a buff icon.
-	local c = containers[unit]
-	if c then
-		local okW, w = pcall(c.GetWidth, c)
-		local okH, h = pcall(c.GetHeight, c)
-		print(("      marker container: shown=%s anchored=%s size=%sx%s filter=%s holds an icon=%s"):format(tostring(c:IsShown()),
-			tostring(c.plate ~= nil), okW and Shown(w) or "ERR", okH and Shown(h) or "ERR", tostring(c.filterKey),
-			tostring(MarkerShowsAura(unit))))
+	local m = containers[unit]
+	if m then
+		print(("      marker container: shown=%s anchored=%s size=%s filter=%s holds an icon=%s"):format(tostring(m.shown),
+			tostring(m.plate ~= nil), MarkerSize(m, Shown), tostring(m.filter), tostring(MarkerShowsAura(unit))))
 	else
 		print("      marker container: none")
 	end
@@ -914,6 +980,11 @@ function ns.EnrageDebug()
 	print(("  \"Enrage\" voice: setting=%s instance=%s enrage spells here=%s registered=%d error=%s"):format(
 		tostring(ns.db.enrageVoice), tostring(CurrentInstanceID()), spells and table.concat(spells, ",") or "none",
 		#soundHandles, tostring(soundError)))
+	local kept = type(ns.db.enrageErrors) == "table" and ns.db.enrageErrors or {}
+	print(("  caught errors: %d this session, %d kinds kept (/mtr enragelog clear empties them)"):format(errorsCaught, #kept))
+	for _, e in ipairs(kept) do
+		print(("    x%d, last %s: %s"):format(e.count or 0, tostring(e.last), tostring(e.msg)))
+	end
 	local book = C_SpellBook
 	print(("  Soothe (%d) in the spellbook: IsSpellKnownOrInSpellBook=%s IsSpellKnown=%s IsPlayerSpell=%s"):format(SOOTHE,
 		tostring(AskSpellBook(book and book.IsSpellKnownOrInSpellBook)), tostring(AskSpellBook(book and book.IsSpellKnown)),
@@ -1012,12 +1083,10 @@ local function PlateRecord(unit)
 	r.spellLookup = Safe(EnrageBySpell(unit))
 	r.eventWitness = spellSeen[unit] ~= nil
 	r.inPanel = mobs[unit] and mobs[unit].via or false
-	local c = containers[unit]
-	if c then
-		local okW, w = pcall(c.GetWidth, c)
-		local okH, h = pcall(c.GetHeight, c)
-		r.container = ("shown=%s anchored=%s size=%sx%s filter=%s"):format(tostring(c:IsShown()), tostring(c.plate ~= nil),
-			okW and Safe(w) or "ERR", okH and Safe(h) or "ERR", tostring(c.filterKey))
+	local m = containers[unit]
+	if m then
+		r.container = ("shown=%s anchored=%s size=%s filter=%s"):format(tostring(m.shown), tostring(m.plate ~= nil),
+			MarkerSize(m, Safe), tostring(m.filter))
 	else
 		r.container = "none" .. (markerError and (": " .. Safe(markerError):sub(1, 120)) or "")
 	end
@@ -1087,9 +1156,9 @@ end
 function ns.EnrageLogCommand(arg)
 	local db = ns.db
 	if arg == "clear" then
-		db.enrageLog = nil
+		db.enrageLog, db.enrageErrors = nil, nil
 		eventCount = 0
-		ns.Print("enrage log cleared")
+		ns.Print("enrage log and caught errors cleared")
 	elseif arg == "on" or arg == "off" then
 		db.enrageRecord = arg == "on"
 		ns.Print("enrage recording " .. arg)
@@ -1190,7 +1259,7 @@ function ns.InitEnrage()
 	events:RegisterEvent("SPELLS_CHANGED")
 	events:RegisterEvent("TRAIT_CONFIG_UPDATED")
 	events:RegisterEvent("PLAYER_SPECIALIZATION_CHANGED")
-	events:SetScript("OnEvent", function(_, event, unit, info)
+	local function OnEvent(event, unit, info)
 		if event == "UNIT_AURA" then
 			-- Fires many times a second in a big pull: only that mob is rescanned, at most ten times a second, and the
 			-- ticker redraws the panel.
@@ -1221,7 +1290,12 @@ function ns.InitEnrage()
 			ns.ApplyEnrageSounds()
 		end
 		Update()
+	end
+	events:SetScript("OnEvent", function(_, event, unit, info)
+		Guard(OnEvent, event, unit, info)
 	end)
 	-- Safety net: aura changes on enemies are not always announced while the client restricts data.
-	C_Timer.NewTicker(0.25, Update)
+	C_Timer.NewTicker(0.25, function()
+		Guard(Update)
+	end)
 end
