@@ -185,6 +185,13 @@ enraged longest first, so you know which one to cast it on.
   **seconds** it has been enraged; the mob's health also fills the row behind the text. The header counts the enraged mobs.
 - **Say "Soothe"** when a mob enrages, through the same voice as the voice reminders. Several mobs enraging together are one
   callout. **Test** speaks it.
+- **Say "Enrage"** (on by default) plays a recorded "Enrage" the moment a Season 2 enrage lands on a mob, for example
+  **Mother's Wrath** (spell 1238053) on the Territorial Matriarch and Curious Yearling bears in Den of Nalorakk. The game
+  plays it itself (`C_UnitAuras.AddAuraSound`, as EXBoss and BigWigs do for enemy buffs), so it **works in dungeon combat**.
+  On entering one of the five dungeons in [docs/midnight-s2-enrages.md](docs/midnight-s2-enrages.md) the addon registers that
+  dungeon's enrage spells on every enemy nameplate (the game does not allow this during a fight, so it is done before the
+  pull). Needs enemy nameplates on. While it is set up, "Soothe" stays quiet so the two do not overlap. **Test** plays the
+  clip. A changed sound file needs a game restart, not just `/reload`.
 - **Mark the mob's nameplate** puts a pulsing Soothe icon next to the enraged mob's nameplate, which is how you tell identical
   mobs apart. It is the one part that works in combat inside a dungeon (see below). It never assigns or changes raid markers, and it sits to the **right** of the nameplate by default so it stays
   clear of raid markers (usually drawn above or at the left); **Marker position** moves it to the left, above or below.
@@ -214,7 +221,7 @@ enraged longest first, so you know which one to cast it on.
   `off` control it. Hidden values are never stored.
 - `/mtr enragedebug` prints, per enemy nameplate, how many buffs it has, the colour each buff gives (or "hidden"), the
   buff's spell ID and name where the client lets the addon read them, and the marker container's size, which is the first
-  thing to check when a mob is missing.
+  thing to check when a mob is missing. Its first lines also say whether the "Enrage" voice is registered in this dungeon.
 - Every Season 2 Mythic+ mob with an enrage is listed in [docs/midnight-s2-enrages.md](docs/midnight-s2-enrages.md), to use as a
   test list in game.
 - It is a display, not a button: targeting and casting are protected actions an addon cannot do for you in combat, so use

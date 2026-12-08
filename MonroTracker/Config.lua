@@ -1588,7 +1588,7 @@ local function BuildEnragePage()
 	end)
 	p:SetPoint("TOPLEFT", 0, PAGE_TOP)
 	p:SetPoint("TOPRIGHT", 0, PAGE_TOP)
-	p:SetHeight(390)
+	p:SetHeight(440)
 	widgets.enrageEnabled = p.toggle
 	local c = p.content
 
@@ -1640,14 +1640,25 @@ local function BuildEnragePage()
 	end)
 	test:SetPoint("TOPLEFT", 300, -172)
 
-	widgets.enrageMarker = Checkbox(c, "Mark the mob's nameplate", 0, -200, function()
+	-- Played by the game itself, so unlike the line above it also works in dungeon combat.
+	widgets.enrageVoice = Checkbox(c, "Say \"Enrage\" (works in dungeon combat)", 0, -200, function()
+		return ns.db.enrageVoice
+	end, function(v)
+		ns.db.enrageVoice = v
+	end)
+	local testEnrage = ActionButton(c, "Test", 60, function()
+		ns.TestEnrageSound()
+	end)
+	testEnrage:SetPoint("TOPLEFT", 300, -202)
+
+	widgets.enrageMarker = Checkbox(c, "Mark the mob's nameplate", 0, -230, function()
 		return ns.db.enrageMarker
 	end, function(v)
 		ns.db.enrageMarker = v
 	end)
 
-	widgets.enrageStatus = Label(c, "", 0, -244, "GameFontHighlight")
-	widgets.enrageStatus:SetPoint("TOPRIGHT", 0, -244)
+	widgets.enrageStatus = Label(c, "", 0, -274, "GameFontHighlight")
+	widgets.enrageStatus:SetPoint("TOPRIGHT", 0, -274)
 	widgets.enrageStatus:SetJustifyH("LEFT")
 	widgets.enrageStatus.Refresh = function(self)
 		if ns.KnowsSoothe and ns.KnowsSoothe() then
@@ -1657,11 +1668,13 @@ local function BuildEnragePage()
 		end
 	end
 
-	local hint = Label(c, "The marker is drawn by the game itself, so it works in combat inside dungeons. The list and the voice "
-		.. "need the addon to read the mob: they always work out of combat and in the open world, and in dungeon combat only "
-		.. "when the marker's size can be read. /mtr enragedebug shows what each nameplate reports.", 0, -272,
+	local hint = Label(c, "The marker and the \"Enrage\" voice are played by the game itself, so they work in combat inside "
+		.. "dungeons. \"Enrage\" knows the Season 2 enrages by spell (Mother's Wrath on the Den of Nalorakk bears and the rest) "
+		.. "and needs enemy nameplates on; while it is set up, \"Soothe\" stays quiet. The list and \"Soothe\" need the addon to "
+		.. "read the mob: they always work out of combat and in the open world, and in dungeon combat only when the marker's "
+		.. "size can be read. /mtr enragedebug shows what each nameplate reports.", 0, -302,
 		"GameFontHighlightSmall")
-	hint:SetPoint("TOPRIGHT", 0, -272)
+	hint:SetPoint("TOPRIGHT", 0, -302)
 	hint:SetJustifyH("LEFT")
 end
 

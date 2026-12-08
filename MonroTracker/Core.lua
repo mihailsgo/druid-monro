@@ -109,6 +109,7 @@ ns.defaults = {
 
 	enrageEnabled = true, -- Druid only: panel listing the mobs that are enraged right now, i.e. where to cast Soothe
 	enrageSay = true, -- say "Soothe" when a mob enrages
+	enrageVoice = true, -- the game plays "Enrage" when a Season 2 enrage (e.g. Mother's Wrath) lands on a nameplate mob; works in dungeon combat
 	enrageMarker = true, -- Soothe icon over the enraged mob's nameplate
 	enrageMarkerSize = 40,
 	enrageMarkerSide = "right", -- right | left | above | below the nameplate, clear of the raid markers

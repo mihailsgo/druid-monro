@@ -644,6 +644,100 @@ function MarkerShowsAura(unit)
 	return ok and type(width) == "number" and not IsSecret(width) and width > MARKER_MIN_WIDTH
 end
 
+-- Engine voice: "Enrage" --------------------------------------------------------
+-- The list and the "Soothe" line need the addon to read the mob, which dungeon combat does not allow. The engine can still
+-- play a sound file itself the moment a given spell lands on a given unit (C_UnitAuras.AddAuraSound, which is how EXBoss and
+-- BigWigs do enemy buff sounds), so the current dungeon's enrage spells get one registration per nameplate token. It is a
+-- blocked action in instance combat, so it is set up on entering the dungeon and redone after each fight if needed. Only the
+-- Season 2 spells below are known by ID (docs/midnight-s2-enrages.md); other dungeons get no voice.
+ns.ENRAGE_SOUND = "Interface\\AddOns\\" .. ADDON_NAME .. "\\Sounds\\Enrage.ogg"
+local ENRAGE_BY_INSTANCE = {
+	[2993] = { 1306308 }, -- Altar of Fangs: Ravenous
+	[2813] = { 1214922, 1216970, 1213658 }, -- Murder Row: Fel Rage, Back to Work!, Unsatisfied Customer
+	[2825] = { 1238053, 1246865 }, -- Den of Nalorakk: Mother's Wrath (Territorial Matriarch, Curious Yearling), Bestial Wrath
+	[2923] = { 1249661, 1310319, 1254826 }, -- Voidscar Arena: Feral Rage, Bolster, Bloodsurge
+	[1762] = { 269976, 1297763 }, -- Kings' Rest: Ancestral Fury, Bestial Berserk
+}
+local SOUND_THROTTLE = 1.5 -- per registration; BigWigs passes the same field
+local soundHandles = {}
+local soundKey -- the instance the registrations are for, "" for none, nil when not set up
+local soundError
+
+local function CurrentInstanceID()
+	local _, _, _, _, _, _, _, id = GetInstanceInfo()
+	return id
+end
+
+local function WantedEnrageSpells()
+	local db = ns.db
+	if not (db.enrageEnabled and db.enrageVoice and ns.IsDruid() and knowsSoothe) then
+		return nil
+	end
+	return ENRAGE_BY_INSTANCE[CurrentInstanceID()]
+end
+
+local function HasAuraSoundAPI()
+	return C_UnitAuras and C_UnitAuras.AddAuraSound and C_UnitAuras.RemoveAuraSound and Enum and Enum.UnitAuraSoundTrigger
+		and Enum.UnitAuraSoundTrigger.Added ~= nil
+end
+
+local function CanRegisterSound()
+	local _, kind = IsInInstance()
+	return kind == "none" or not (InCombatLockdown() or UnitAffectingCombat("player"))
+end
+
+-- Whether the engine is set to say "Enrage" here; the text-to-speech "Soothe" then stays quiet so the two do not overlap.
+local function EngineVoiceOn()
+	return #soundHandles > 0
+end
+
+-- Registers the current dungeon's enrage sounds, or removes them; cheap when nothing changed. `force` redoes them (after a
+-- loading screen, in case the engine dropped them).
+function ns.ApplyEnrageSounds(force)
+	if not ns.db or not HasAuraSoundAPI() then
+		soundError = ns.db and "this client has no C_UnitAuras.AddAuraSound" or nil
+		return
+	end
+	if not CanRegisterSound() then
+		return
+	end
+	local spells = WantedEnrageSpells()
+	local key = spells and tostring(CurrentInstanceID()) or ""
+	if key == soundKey and not force then
+		return
+	end
+	for i = #soundHandles, 1, -1 do
+		pcall(C_UnitAuras.RemoveAuraSound, soundHandles[i])
+		soundHandles[i] = nil
+	end
+	soundKey, soundError = nil, nil
+	for _, spellID in ipairs(spells or {}) do
+		for i = 1, MAX_PLATES do
+			local ok, handle = pcall(C_UnitAuras.AddAuraSound, Enum.UnitAuraSoundTrigger.Added, {
+				unitToken = plateTokens[i],
+				spellID = spellID,
+				soundFileName = ns.ENRAGE_SOUND,
+				outputChannel = "Master",
+				throttleSeconds = SOUND_THROTTLE,
+			})
+			if ok and handle then
+				soundHandles[#soundHandles + 1] = handle
+			else
+				soundError = ok and "the client returned no handle" or tostring(handle)
+				break
+			end
+		end
+	end
+	-- Left unset after a refusal, so the next settings change or end of combat tries again.
+	if not (spells and not EngineVoiceOn()) then
+		soundKey = key
+	end
+end
+
+function ns.TestEnrageSound()
+	PlaySoundFile(ns.ENRAGE_SOUND, "Master")
+end
+
 local function Render()
 	if not frame then
 		return
@@ -693,7 +787,7 @@ end
 
 -- Speaks when a mob has just enraged; several at once count as one callout.
 local function Alert(now)
-	if ns.db.enrageSay and not ns.IsPreview() and now - lastAlert > ALERT_DEBOUNCE then
+	if ns.db.enrageSay and not EngineVoiceOn() and not ns.IsPreview() and now - lastAlert > ALERT_DEBOUNCE then
 		lastAlert = now
 		Announce()
 	end
@@ -742,6 +836,7 @@ function ns.ApplyEnrage()
 	frame:EnableMouse(ns.unlocked)
 	frame.unlockBg:SetShown(ns.unlocked)
 	frame.icon:SetTexture(SootheIcon())
+	ns.ApplyEnrageSounds()
 	Update()
 end
 
@@ -815,6 +910,10 @@ function ns.EnrageDebug()
 		end
 		return n
 	end)(), tostring(markerError)))
+	local spells = ENRAGE_BY_INSTANCE[CurrentInstanceID()]
+	print(("  \"Enrage\" voice: setting=%s instance=%s enrage spells here=%s registered=%d error=%s"):format(
+		tostring(ns.db.enrageVoice), tostring(CurrentInstanceID()), spells and table.concat(spells, ",") or "none",
+		#soundHandles, tostring(soundError)))
 	local book = C_SpellBook
 	print(("  Soothe (%d) in the spellbook: IsSpellKnownOrInSpellBook=%s IsSpellKnown=%s IsPlayerSpell=%s"):format(SOOTHE,
 		tostring(AskSpellBook(book and book.IsSpellKnownOrInSpellBook)), tostring(AskSpellBook(book and book.IsSpellKnown)),
@@ -1116,8 +1215,10 @@ function ns.InitEnrage()
 			wipe(mobs)
 			wipe(spellSeen)
 			knowsSoothe = ReadKnowsSoothe()
+			ns.ApplyEnrageSounds(true)
 		else
 			knowsSoothe = ReadKnowsSoothe()
+			ns.ApplyEnrageSounds()
 		end
 		Update()
 	end)
