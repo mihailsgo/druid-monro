@@ -145,6 +145,13 @@ ns.defaults = {
 	glowVoidNeedsSouls = true, -- only while the spell's own fragment glow is on too
 	glowVoidStyle = "proc",
 	glowVoidColor = { r = 0.7, g = 0.3, b = 1 },
+	glowSoulScale = 140, -- size of every Vengeance glow, percent
+	glowSoulBright = 2, -- 1-3 stacked copies, brighter
+	glowSoulThick = 4, -- thick border style, pixels
+	glowMetaEnabled = true, -- Metamorphosis glows while Voidfall is at or below glowMetaMax stacks
+	glowMetaMax = 1,
+	glowMetaStyle = "both",
+	glowMetaColor = { r = 1, g = 0.25, b = 0.2 },
 
 	vfEnabled = true, -- Voidfall (Annihilator) icon with its stacks, drawn by the engine so it works in combat
 	vfSize = 44,

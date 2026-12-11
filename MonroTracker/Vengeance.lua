@@ -121,6 +121,40 @@ local function SetGate(glow, anim, list, on, at, value)
 	end
 end
 
+-- Runs `fn` protected. A part that fails on every frame or power update would flood the game's "AddOns are experiencing a
+-- large number of errors" warning, so each part prints its first error in chat, keeps the latest in
+-- MonroTrackerDB.vengeanceErrors (and /mtr vengeancedebug), and stops after MAX_FAILS errors in a row until /reload.
+local MAX_FAILS = 10
+local guards = {}
+local function Guard(name, fn)
+	local st = { name = name, fails = 0, total = 0 }
+	guards[#guards + 1] = st
+	return function(...)
+		if st.stopped then
+			return
+		end
+		local ok, err = pcall(fn, ...)
+		if ok then
+			st.fails = 0
+			return
+		end
+		st.fails = st.fails + 1
+		st.total = st.total + 1
+		st.err = tostring(err)
+		if MonroTrackerDB then
+			MonroTrackerDB.vengeanceErrors = MonroTrackerDB.vengeanceErrors or {}
+			MonroTrackerDB.vengeanceErrors[name] = { err = st.err, count = st.total, when = date and date("%Y-%m-%d %H:%M:%S") }
+		end
+		if st.total == 1 then
+			ns.Print(("Vengeance %s failed: %s"):format(name, st.err))
+		end
+		if st.fails >= MAX_FAILS then
+			st.stopped = true
+			ns.Print(("Vengeance %s stopped after repeated errors (/reload to retry, /mtr vengeancedebug for details)"):format(name))
+		end
+	end
+end
+
 local function UnlockBg(f)
 	local t = f:CreateTexture(nil, "BORDER")
 	t:SetAllPoints()
@@ -235,7 +269,7 @@ local function InitFury()
 	events:RegisterUnitEvent("UNIT_POWER_UPDATE", "player")
 	events:RegisterUnitEvent("UNIT_POWER_FREQUENT", "player")
 	events:RegisterUnitEvent("UNIT_MAXPOWER", "player")
-	events:SetScript("OnEvent", UpdateFury)
+	events:SetScript("OnEvent", Guard("Fury bar", UpdateFury))
 end
 
 -- Soul Fragments -------------------------------------------------------------------------------------------------------
@@ -253,7 +287,13 @@ local function ReadSouls()
 		return 0
 	end
 	local ok, n = pcall(C_Spell.GetSpellCastCount, SOUL_CLEAVE)
-	return ok and n or 0
+	if not ok then
+		return 0
+	end
+	if issecretvalue and issecretvalue(n) then
+		return n -- no truth test or comparison on a hidden value
+	end
+	return type(n) == "number" and n or 0
 end
 
 local function SoulTexture()
@@ -294,7 +334,9 @@ local function UpdateSouls()
 	local db = ns.db
 	local cur = ReadSouls()
 	if ns.IsPreview() then
-		cur = IsVengeance() and cur or PREVIEW_SOULS
+		if not IsVengeance() then
+			cur = PREVIEW_SOULS
+		end
 		gate:SetValue(1) -- always visible while positioning or styling
 	else
 		gate:SetValue(cur)
@@ -447,11 +489,12 @@ local function InitSouls()
 	soulGlow, soulGlowAnim = MakeGateGlow(soulFrame, soulGlowBars, 0.7, 0.4, 1)
 
 	local elapsed = 0
+	local update = Guard("Soul Fragments", UpdateSouls)
 	soulFrame:SetScript("OnUpdate", function(_, dt)
 		elapsed = elapsed + dt
 		if elapsed >= POLL then
 			elapsed = 0
-			UpdateSouls()
+			update()
 		end
 	end)
 end
@@ -663,8 +706,13 @@ ns.SOUL_GLOW_RULES = GLOW_RULES
 ns.SOUL_GLOW_STYLES = {
 	{ key = "proc", name = "Blizzard proc" },
 	{ key = "pulse", name = "Pulsing border" },
+	{ key = "frame", name = "Thick border" },
+	{ key = "both", name = "Proc + thick border" },
 }
 local PROC_ATLAS = "UI-HUD-ActionBar-Proc-Loop-Flipbook"
+local BORDER_TEX = "Interface\\Buttons\\UI-ActionButton-Border"
+local WHITE = "Interface\\Buttons\\WHITE8X8"
+local MAX_BRIGHT = 3 -- stacked copies of a glow, the extra ones added (brighter)
 local VOID_WIDE = string.rep("W", 40) -- with the 64 px font, far wider than any glow area
 local glowEntries = {} -- bar button -> entry, see GlowEntry
 local glowRefresh = 0
@@ -673,57 +721,123 @@ local function HasProcAtlas()
 	return C_Texture and C_Texture.GetAtlasInfo and C_Texture.GetAtlasInfo(PROC_ATLAS) ~= nil
 end
 
--- A glow drawn around `button`: the game's proc flipbook, or a pulsing border; tinted by StyleVisual.
+local function GlowLook()
+	local db = ns.db
+	local scale = math.max(0.5, (db.glowSoulScale or 140) / 100)
+	local bright = math.max(1, math.min(MAX_BRIGHT, db.glowSoulBright or 2))
+	local thick = math.max(1, db.glowSoulThick or 4)
+	return scale, bright, thick
+end
+
+-- Room around a button for its glows, so the clip frames never cut a glow off.
+local function GlowMargin(button)
+	local w, h = button:GetSize()
+	local scale, _, thick = GlowLook()
+	return math.max(w, h) * math.max(0.45, (1.8 * scale - 1) / 2) + thick + 4
+end
+
+-- A glow drawn around `button`, in one of the styles of ns.SOUL_GLOW_STYLES; styled by StyleVisual. Each look has
+-- MAX_BRIGHT copies so the brightness setting can stack them, and the thick border is four solid edges.
 local function GlowVisual(parent, button)
 	local f = CreateFrame("Frame", nil, parent)
 	f:SetPoint("CENTER", button, "CENTER")
 	f.hasAtlas = HasProcAtlas()
-	f.proc = f:CreateTexture(nil, "OVERLAY")
-	f.proc:SetAllPoints()
-	f.procAnim = f.proc:CreateAnimationGroup()
-	if f.hasAtlas then
-		f.proc:SetAtlas(PROC_ATLAS)
-		f.procAnim:SetLooping("REPEAT")
-		local flip = f.procAnim:CreateAnimation("FlipBook")
-		flip:SetFlipBookRows(6)
-		flip:SetFlipBookColumns(5)
-		flip:SetFlipBookFrames(30)
-		flip:SetDuration(1)
+	f.procs, f.borders, f.edges = {}, {}, {}
+	for i = 1, MAX_BRIGHT do
+		local p = f:CreateTexture(nil, "OVERLAY")
+		p:SetAllPoints()
+		if i > 1 then
+			p:SetBlendMode("ADD")
+		end
+		if f.hasAtlas then
+			p:SetAtlas(PROC_ATLAS)
+			local g = p:CreateAnimationGroup()
+			g:SetLooping("REPEAT")
+			local flip = g:CreateAnimation("FlipBook")
+			flip:SetFlipBookRows(6)
+			flip:SetFlipBookColumns(5)
+			flip:SetFlipBookFrames(30)
+			flip:SetDuration(1)
+			p.anim = g
+		end
+		f.procs[i] = p
+		local bd = f:CreateTexture(nil, "OVERLAY")
+		bd:SetAllPoints()
+		bd:SetTexture(BORDER_TEX)
+		bd:SetBlendMode("ADD")
+		f.borders[i] = bd
 	end
-	f.border = f:CreateTexture(nil, "OVERLAY")
-	f.border:SetAllPoints()
-	f.border:SetTexture("Interface\\Buttons\\UI-ActionButton-Border")
-	f.border:SetBlendMode("ADD")
-	f.borderAnim = f:CreateAnimationGroup()
-	f.borderAnim:SetLooping("BOUNCE")
-	local fade = f.borderAnim:CreateAnimation("Alpha")
+	for i = 1, 4 do
+		local e = f:CreateTexture(nil, "OVERLAY", nil, 7)
+		e:SetTexture(WHITE)
+		f.edges[i] = e
+	end
+	f.pulse = f:CreateAnimationGroup()
+	f.pulse:SetLooping("BOUNCE")
+	local fade = f.pulse:CreateAnimation("Alpha")
 	fade:SetFromAlpha(1)
-	fade:SetToAlpha(0.3)
+	fade:SetToAlpha(0.55)
 	fade:SetDuration(0.45)
 	fade:SetSmoothing("IN_OUT")
 	return f
 end
 
+local function PlaceEdges(f, button, t)
+	local top, bottom, left, right = f.edges[1], f.edges[2], f.edges[3], f.edges[4]
+	for _, e in ipairs(f.edges) do
+		e:ClearAllPoints()
+	end
+	top:SetPoint("BOTTOMLEFT", button, "TOPLEFT", -t, 0)
+	top:SetPoint("TOPRIGHT", button, "TOPRIGHT", t, t)
+	bottom:SetPoint("TOPLEFT", button, "BOTTOMLEFT", -t, 0)
+	bottom:SetPoint("BOTTOMRIGHT", button, "BOTTOMRIGHT", t, -t)
+	left:SetPoint("TOPRIGHT", button, "TOPLEFT", 0, 0)
+	left:SetPoint("BOTTOMLEFT", button, "BOTTOMLEFT", -t, 0)
+	right:SetPoint("TOPLEFT", button, "TOPRIGHT", 0, 0)
+	right:SetPoint("BOTTOMRIGHT", button, "BOTTOMRIGHT", t, 0)
+end
+
 local function StyleVisual(f, button, style, color)
+	local scale, bright, thick = GlowLook()
 	local w, h = button:GetSize()
-	local proc = style == "proc" and f.hasAtlas
-	local scale = proc and 1.4 or 1.8
-	f:SetSize(w * scale, h * scale)
-	f.proc:SetShown(proc)
-	f.border:SetShown(not proc)
-	f.proc:SetDesaturated(true) -- so the tint is the chosen colour, not gold mixed with it
-	f.proc:SetVertexColor(color.r, color.g, color.b, 1)
-	f.border:SetVertexColor(color.r, color.g, color.b, 1)
-	if proc then
-		f.borderAnim:Stop()
-		if not f.procAnim:IsPlaying() then
-			f.procAnim:Play()
+	local wantsProc = style == "proc" or style == "both"
+	local proc = wantsProc and f.hasAtlas
+	local soft = style == "pulse" or (wantsProc and not f.hasAtlas)
+	local edges = style == "frame" or style == "both"
+	local base = proc and 1.4 or 1.8
+	f:SetSize(w * base * scale, h * base * scale)
+	local r, g, b = color.r, color.g, color.b
+	for i = 1, MAX_BRIGHT do
+		local p, bd = f.procs[i], f.borders[i]
+		local on = i <= bright
+		p:SetShown(proc and on)
+		p:SetDesaturated(true) -- so the tint is the chosen colour, not gold mixed with it
+		p:SetVertexColor(r, g, b, 1)
+		if p.anim then
+			if proc and on then
+				if not p.anim:IsPlaying() then
+					p.anim:Play()
+				end
+			else
+				p.anim:Stop()
+			end
+		end
+		bd:SetShown(soft and on)
+		bd:SetVertexColor(r, g, b, 1)
+	end
+	if edges then
+		PlaceEdges(f, button, thick)
+	end
+	for _, e in ipairs(f.edges) do
+		e:SetShown(edges)
+		e:SetVertexColor(r, g, b, 1)
+	end
+	if soft or style == "frame" then
+		if not f.pulse:IsPlaying() then
+			f.pulse:Play()
 		end
 	else
-		f.procAnim:Stop()
-		if not f.borderAnim:IsPlaying() then
-			f.borderAnim:Play()
-		end
+		f.pulse:Stop()
 	end
 end
 
@@ -744,13 +858,13 @@ local function VoidFormatter(at)
 end
 
 -- The engine slot that measures Voidfall for one button; rebuilt when the ready stacks change.
-local function BuildVoidSlot(entry, at)
+local function BuildVoidSlot(entry, at, makeFormatter)
 	if entry.vf and entry.vf.container then
 		entry.vf.container:Hide()
 	end
 	entry.vf = { at = at }
 	CloseVoidClip(entry)
-	local formatter = VoidFormatter(at)
+	local formatter = (makeFormatter or VoidFormatter)(at)
 	if not formatter then
 		entry.vf.note = "the client has no number rule formatter, or refused the rule"
 		return
@@ -870,8 +984,7 @@ local function SyncSoulGlows()
 		entry.rule = rule
 		entry.holder:Show()
 		-- The glow area: the button plus room for the glow around it.
-		local w, h = button:GetSize()
-		local m = math.max(w, h) * 0.45
+		local m = GlowMargin(button)
 		entry.gate:ClearAllPoints()
 		entry.gate:SetPoint("TOPLEFT", button, "TOPLEFT", -m, m)
 		entry.gate:SetPoint("BOTTOMRIGHT", button, "BOTTOMRIGHT", m, -m)
@@ -927,9 +1040,138 @@ local function FeedSoulGlows()
 	end
 end
 
+-- Metamorphosis glow: Metamorphosis glows while Voidfall is at or below glowMetaMax stacks (0-1 by default), so it is
+-- pressed before the stacks are spent. Two layers, as the stacks are hidden in combat:
+--  * `noneLayer` for no Voidfall at all: its alpha is the opposite of the (hidden) shown state of the engine's Voidfall
+--    button, through SetAlphaFromBoolean, and full while no Voidfall has been seen yet.
+--  * `vfClip` for a few stacks: the slot's stack text prints a long run of letters up to glowMetaMax stacks and nothing
+--    above, and the clip reaches to its end; its alpha follows the button's shown state, as the text keeps its last width
+--    after the buff drops.
+local METAMORPHOSIS = 187827
+local metaEntries = {}
+
+local function LowFormatter(max)
+	if not (C_StringUtil and C_StringUtil.CreateNumericRuleFormatter) then
+		return nil
+	end
+	local f = C_StringUtil.CreateNumericRuleFormatter()
+	local ok = pcall(f.SetBreakpoints, f, { { threshold = 0, format = VOID_WIDE }, { threshold = max + 1, format = "" } })
+	return ok and f or nil
+end
+
+local function MetaEntry(button)
+	local entry = metaEntries[button]
+	if entry then
+		return entry
+	end
+	entry = {}
+	entry.holder = CreateFrame("Frame", nil, button)
+	entry.holder:SetAllPoints(button)
+	entry.holder:SetFrameLevel(button:GetFrameLevel() + 12)
+	entry.gate = CreateFrame("Frame", nil, entry.holder) -- the glow area; the Voidfall slot lays its text along it
+	entry.noneLayer = CreateFrame("Frame", nil, entry.holder)
+	entry.noneLayer:SetAllPoints(entry.holder)
+	entry.noneVisual = GlowVisual(entry.noneLayer, button)
+	entry.vfClip = CreateFrame("Frame", nil, entry.holder)
+	entry.vfClip:SetClipsChildren(true)
+	entry.lowVisual = GlowVisual(entry.vfClip, button)
+	CloseVoidClip(entry)
+	metaEntries[button] = entry
+	return entry
+end
+
+local function SyncMetaGlows()
+	local db = ns.db
+	local wanted = {}
+	if db.glowMetaEnabled and (IsVengeance() or ns.IsPreview()) and ns.ButtonsHoldingSpell then
+		local ids, names = { [METAMORPHOSIS] = true }, {}
+		local override = C_Spell.GetOverrideSpell and C_Spell.GetOverrideSpell(METAMORPHOSIS)
+		if override and not (issecretvalue and issecretvalue(override)) then
+			ids[override] = true
+		end
+		local name = C_Spell.GetSpellName(METAMORPHOSIS)
+		if name and not (issecretvalue and issecretvalue(name)) then
+			names[name] = true
+		end
+		for _, button in ipairs(ns.ButtonsHoldingSpell(ids, names)) do
+			wanted[button] = true
+		end
+	end
+	for button, entry in pairs(metaEntries) do
+		if not wanted[button] then
+			entry.holder:Hide()
+			entry.on = nil
+		end
+	end
+	for button in pairs(wanted) do
+		local entry = MetaEntry(button)
+		entry.on = true
+		entry.holder:Show()
+		local m = GlowMargin(button)
+		entry.gate:ClearAllPoints()
+		entry.gate:SetPoint("TOPLEFT", button, "TOPLEFT", -m, m)
+		entry.gate:SetPoint("BOTTOMRIGHT", button, "BOTTOMRIGHT", m, -m)
+		StyleVisual(entry.noneVisual, button, db.glowMetaStyle, db.glowMetaColor)
+		StyleVisual(entry.lowVisual, button, db.glowMetaStyle, db.glowMetaColor)
+		if not entry.vf or entry.vf.at ~= db.glowMetaMax then
+			BuildVoidSlot(entry, db.glowMetaMax, LowFormatter)
+		end
+	end
+end
+
+local function FeedMetaGlows()
+	local previewing = ns.IsPreview()
+	for _, entry in pairs(metaEntries) do
+		if entry.on and entry.holder:IsShown() then
+			local vfButton = entry.vf and entry.vf.button
+			if previewing or not vfButton then
+				entry.noneLayer:SetAlpha(1) -- no Voidfall seen yet: 0 stacks
+				entry.vfClip:SetAlpha(0)
+			else
+				local ok, shown = pcall(vfButton.IsShown, vfButton)
+				local okNone = ok and pcall(entry.noneLayer.SetAlphaFromBoolean, entry.noneLayer, shown, 0, 1)
+				local okLow = ok and pcall(entry.vfClip.SetAlphaFromBoolean, entry.vfClip, shown, 1, 0)
+				if not (okNone and okLow) then
+					entry.noAlpha = true
+					local known = ok and type(shown) == "boolean" and not (issecretvalue and issecretvalue(shown))
+					if known then
+						entry.noneLayer:SetAlpha(shown and 0 or 1)
+						entry.vfClip:SetAlpha(shown and 1 or 0)
+					else
+						entry.noneLayer:SetAlpha(0)
+						entry.vfClip:SetAlpha(1) -- the text width alone decides
+					end
+				end
+			end
+		end
+	end
+end
+
+local function MetaGlowDebug(Show)
+	local db = ns.db
+	print(("  Metamorphosis glow: %s, up to %d Voidfall stacks, style %s"):format(db.glowMetaEnabled and "on" or "off",
+		db.glowMetaMax, tostring(db.glowMetaStyle)))
+	local n = 0
+	for button, entry in pairs(metaEntries) do
+		if entry.on then
+			n = n + 1
+			local vf = entry.vf
+			print(("    on %s%s: none layer alpha %s, few-stacks layer alpha %s; Voidfall slot %s, button %s, text %s, alpha follows button %s, problem %s"):format(
+				button:GetName() or "?", button:IsVisible() and "" or " (hidden)", Show(entry.noneLayer:GetAlpha()),
+				Show(entry.vfClip:GetAlpha()), vf and vf.container and "built" or "none", tostring(vf and vf.button ~= nil or false),
+				tostring(vf and vf.text ~= nil or false), tostring(not entry.noAlpha), tostring(vf and vf.note)))
+		end
+	end
+	if n == 0 then
+		print("    no bar button holds Metamorphosis (or the glow is off / not Vengeance)")
+	end
+end
+
 function ns.ApplySoulGlows()
 	SyncSoulGlows()
 	FeedSoulGlows()
+	SyncMetaGlows()
+	FeedMetaGlows()
 end
 
 local function SoulGlowDebug(Show)
@@ -959,16 +1201,20 @@ end
 local function InitSoulGlows()
 	local driver = CreateFrame("Frame")
 	local elapsed = 0
+	local sync, feed = Guard("fragment glows (setup)", SyncSoulGlows), Guard("fragment glows", FeedSoulGlows)
+	local syncMeta, feedMeta = Guard("Metamorphosis glow (setup)", SyncMetaGlows), Guard("Metamorphosis glow", FeedMetaGlows)
 	driver:SetScript("OnUpdate", function(_, dt)
 		elapsed = elapsed + dt
 		glowRefresh = glowRefresh + dt
 		if glowRefresh >= 0.5 then
 			glowRefresh = 0
-			SyncSoulGlows()
+			sync()
+			syncMeta()
 		end
 		if elapsed >= POLL then
 			elapsed = 0
-			FeedSoulGlows()
+			feed()
+			feedMeta()
 		end
 	end)
 end
@@ -1023,6 +1269,17 @@ function ns.VengeanceDebug()
 		print(("    %d %s: %s"):format(id, tostring(name), state))
 	end
 	SoulGlowDebug(Show)
+	MetaGlowDebug(Show)
+	local any = false
+	for _, st in ipairs(guards) do
+		if st.total > 0 then
+			any = true
+			print(("  ERRORS in %s: %d%s; last: %s"):format(st.name, st.total, st.stopped and " (stopped)" or "", st.err))
+		end
+	end
+	if not any then
+		print("  no errors caught since /reload")
+	end
 end
 
 function ns.InitVengeance()
@@ -1034,5 +1291,5 @@ function ns.InitVengeance()
 	events:RegisterEvent("PLAYER_ENTERING_WORLD")
 	events:RegisterEvent("PLAYER_SPECIALIZATION_CHANGED")
 	events:RegisterEvent("SPELLS_CHANGED")
-	events:SetScript("OnEvent", ns.ApplyVengeance)
+	events:SetScript("OnEvent", Guard("setup", ns.ApplyVengeance))
 end

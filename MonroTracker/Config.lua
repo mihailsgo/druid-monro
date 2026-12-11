@@ -1260,6 +1260,30 @@ local function BuildSoulGlowPage()
 	end)
 end
 
+local function BuildMetaGlowPage()
+	local page = Page("metaglow", "Metamorphosis glow",
+		"Metamorphosis glows on your action bars while Voidfall is at or below the stacks you choose (0-1 by default), so you press it before the stacks are spent. The game itself decides, so it works in combat.")
+	local c = FeaturePanel(page, "glowMetaEnabled", "Glow Metamorphosis at low Voidfall", 170)
+	BoundSlider(c, "glowMetaMax", "Up to (Voidfall stacks)", 0, 0, 0, 5)
+	GlowStyleDropdown(c, "glowMetaStyle", 0, -54)
+	widgets.glowMetaColor = ColorSwatch(c, 200, -54, function()
+		return ns.db.glowMetaColor
+	end)
+end
+
+local function BuildGlowLookPage()
+	local page = Page("glowlook", "Glow look",
+		"How big and bright the Spirit Bomb, Soul Cleave, Voidfall and Metamorphosis glows are. Open this window to see every glow lit on your bars while you change them.")
+	local p = Panel(page, "Look of all Vengeance glows")
+	p:SetPoint("TOPLEFT", 0, PAGE_TOP)
+	p:SetPoint("TOPRIGHT", 0, PAGE_TOP)
+	p:SetHeight(230)
+	local c = p.content
+	BoundSlider(c, "glowSoulScale", "Glow size (percent)", 0, 0, 100, 250)
+	BoundSlider(c, "glowSoulBright", "Brightness (1-3)", 0, -52, 1, 3)
+	BoundSlider(c, "glowSoulThick", "Thick border width (pixels)", 0, -104, 1, 16)
+end
+
 local function BuildVoidfallPage()
 	local page = Page("voidfall", "Voidfall",
 		"The Voidfall buff (Annihilator) with its stacks, drawn by the game so it works in combat. The number turns gold from the stacks you choose (3 = meteors ready).")
@@ -1997,6 +2021,10 @@ local function BuildMainPanel()
 		Nav("soulglow", "Fragment glows", function()
 			return ns.db.glowSoulsEnabled
 		end)
+		Nav("metaglow", "Metamorphosis glow", function()
+			return ns.db.glowMetaEnabled
+		end)
+		Nav("glowlook", "Glow look")
 	end
 	Nav("extdef", "External defensives", function()
 		return ns.db.edEnabled
@@ -2053,6 +2081,8 @@ local function BuildMainPanel()
 		SafeBuild(BuildSoulFragmentsPage, "BuildSoulFragmentsPage")
 		SafeBuild(BuildVoidfallPage, "BuildVoidfallPage")
 		SafeBuild(BuildSoulGlowPage, "BuildSoulGlowPage")
+		SafeBuild(BuildMetaGlowPage, "BuildMetaGlowPage")
+		SafeBuild(BuildGlowLookPage, "BuildGlowLookPage")
 	end
 	SafeBuild(BuildExtDefPage, "BuildExtDefPage")
 	SafeBuild(BuildAbsorbPage, "BuildAbsorbPage")

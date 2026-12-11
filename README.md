@@ -209,6 +209,9 @@ none of them is read by Lua:
   by the fill of an invisible status bar fed the count, and the Voidfall glow in a clipping frame sized by the width of an
   invisible engine aura text that is empty below the ready stacks; its alpha follows the engine's Voidfall button through
   `SetAlphaFromBoolean`, so it goes away when Voidfall drops.
+- **Metamorphosis glow**: Metamorphosis glows while Voidfall is at 0-1 stacks (the stacks, style and colour are yours to choose).
+- **Glow look**: one page for the size, brightness and thick-border width of every Vengeance glow; styles are Blizzard proc, pulsing border, thick border, or proc + thick border.
+- A part that keeps failing now prints its error once in chat and stops, instead of flooding the game's "large number of errors" warning; `/mtr vengeancedebug` lists the errors.
 - `/mtr vengeancedebug` shows the spec, what each display reads, whether the Voidfall engine display was built, and which of
   the three Voidfall IDs are on you right now (readable out of combat).
 
