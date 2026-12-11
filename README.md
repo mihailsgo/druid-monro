@@ -215,11 +215,15 @@ none of them is read by Lua:
   Soul Cleave, and by default only together with the fragments. Works on the bars the Glow page supports (default bars,
   ButtonForge, Bartender4/ElvUI). In combat Lua never sees either number: the fragment glow sits in a clipping frame sized
   by the fill of an invisible status bar fed the count, and the Voidfall glow in a clipping frame sized by the width of an
-  invisible engine aura text that is empty below the ready stacks. When Voidfall drops the text keeps its last count,
+  invisible engine aura text that is one narrow character below the ready stacks and a long run of letters from them on.
+  When Voidfall drops the text keeps its last count,
   which is always 1 (the ready buff is spent 3 -> 2 -> 1 -> gone), so the glow goes away with it.
 - **Metamorphosis glow**: Metamorphosis glows while you have no Voidfall or at most 1 stack (the stacks, from 1 to 5, the
-  style and the colour are yours to choose). It is an inverse clip: open while the engine stack text is empty, which is
-  the case at low stacks, before any Voidfall has been seen, and after Voidfall drops (its last count is 1).
+  style and the colour are yours to choose). It is an inverse clip: open while the engine stack text is the narrow one,
+  which is the case at low stacks, before any Voidfall has been seen, and after Voidfall drops (its last count is 1).
+- The stack text is never empty (an empty text may leave the clip nothing to measure from; EllesmereUI's gates use a
+  narrow character too), starts 48 px left of the glow area so the narrow text ends before it, and no clip is more than
+  a few thousand pixels wide.
 - Engine rules these glows follow (12.1): an aura container stamps a layout aspect on its content, so the clips that
   follow its stack text are created with Blizzard's `DisableUntrustedLayoutScriptsTemplate` (a plain frame's anchor was
   refused: "Anchoring disallowed as dependent object would inherit forbidden aspects: UntrustedLayoutScriptExecution");
@@ -228,7 +232,10 @@ none of them is read by Lua:
 - **Glow look**: one page for the size, brightness and thick-border width of every Vengeance glow; styles are Blizzard proc, pulsing border, thick border, or proc + thick border.
 - A part that keeps failing now prints its error once in chat and stops, instead of flooding the game's "large number of errors" warning; `/mtr vengeancedebug` lists the errors.
 - `/mtr vengeancedebug` shows the spec, what each display reads, whether the Voidfall engine display was built, and which of
-  the three Voidfall IDs are on you right now (readable out of combat).
+  the three Voidfall IDs are on you right now (readable out of combat). For each glow it also gives where the stack text
+  and the clip sit against the glow area's left edge.
+- The same glow lines are saved in `MonroTrackerDB.vengeanceDiag` a second after each combat and at logout / `/reload`,
+  so a misbehaving glow can be checked from the saved file.
 
 Untested in game.
 

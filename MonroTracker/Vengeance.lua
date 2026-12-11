@@ -694,10 +694,12 @@ end
 --  * Fragments: the glow lies inside `soulClip`, a frame that clips its children and reaches only as far as the fill of
 --    `gate`, an invisible status bar over (at - 1, at) fed the hidden count: empty below `at`, full from it.
 --  * Voidfall: an engine aura container per button holds one Voidfall slot whose stack text goes through a formatter that
---    prints nothing below the ready stacks and a long run of letters from them on. That text (invisible) is laid along the
---    bottom of the glow area, and `vfClip` reaches from the area's top left to the text's bottom right, so it is empty
---    while the text is empty. When Voidfall drops the text keeps its last width; the stacks always run out through 1
---    (combat log: 3 -> 2 -> 1 -> gone), which prints nothing, so the clip is closed then too.
+--    prints one narrow character below the ready stacks and a long run of letters from them on (never an empty text,
+--    as EllesmereUI's gates do). That text (invisible) starts VOID_PAD left of the glow area, along its bottom, so the
+--    narrow one ends before the area and the long one runs far past it; `vfClip` reaches from left of the area to the
+--    text's bottom right, so it covers the area only while the text is long. When Voidfall drops the text keeps its last
+--    width; the stacks always run out through 1 (combat log: 3 -> 2 -> 1 -> gone), which is narrow, so the clip is closed
+--    then too.
 -- Nesting `vfClip` inside `soulClip` makes the Voidfall glow need the fragments as well.
 --
 -- The engine's rules (12.1, as EllesmereUI documents them; the "Anchoring disallowed ... UntrustedLayoutScriptExecution"
@@ -727,7 +729,14 @@ local PROC_ATLAS = "UI-HUD-ActionBar-Proc-Loop-Flipbook"
 local BORDER_TEX = "Interface\\Buttons\\UI-ActionButton-Border"
 local WHITE = "Interface\\Buttons\\WHITE8X8"
 local MAX_BRIGHT = 3 -- stacked copies of a glow, the extra ones added (brighter)
-local VOID_WIDE = string.rep("W", 40) -- with the 64 px font, far wider than any glow area
+-- The Voidfall gate's stack text (see above). At VOID_FONT the narrow text is far shorter than VOID_PAD and the long one
+-- some 2400 wide: far past any glow area, yet short of VOID_REACH, the far end of an inverse clip, so no clip is ever
+-- thousands of screens wide or turned inside out.
+local VOID_FONT = 32
+local VOID_PAD = 48
+local VOID_NARROW = "."
+local VOID_WIDE = string.rep("W", 80)
+local VOID_REACH = 4000
 local glowEntries = {} -- bar button -> entry, see GlowEntry
 local glowRefresh = 0
 
@@ -920,39 +929,44 @@ local function ResetVoidClip(entry)
 	end
 end
 
-local function VoidFormatter(at)
+-- VOID_NARROW below `openFrom` stacks, VOID_WIDE from it on.
+local function VoidFormatter(openFrom)
 	if not (C_StringUtil and C_StringUtil.CreateNumericRuleFormatter) then
 		return nil
 	end
+	local R = Enum.NumericRuleFormatRounding
+	local rounding = R and R.Down
 	local f = C_StringUtil.CreateNumericRuleFormatter()
-	local ok = pcall(f.SetBreakpoints, f, { { threshold = 0, format = "" }, { threshold = at, format = VOID_WIDE } })
+	local ok = pcall(f.SetBreakpoints, f, {
+		{ threshold = 0, format = VOID_NARROW, rounding = rounding },
+		{ threshold = math.max(1, openFrom), format = VOID_WIDE, rounding = rounding },
+	})
 	return ok and f or nil
 end
 
-local FAR = 20000 -- far right end of an inverse clip, well past any stack text
-
--- Lays `vfClip` against the slot's stack text. Normal: from the glow area's top left to the text's end, so it is open
--- while the text is non-empty. Inverse (`entry.inverse`, the Metamorphosis glow): from the text's end to far right, so it
--- covers the glow area only while the text is empty.
+-- Lays `vfClip` against the slot's stack text. Normal: from left of the text's start to the text's end, so it covers the
+-- glow area only while the text is long. Inverse (`entry.inverse`, the Metamorphosis glow): from the text's end to
+-- VOID_REACH, so it covers the area only while the text is narrow. Both always keep a positive width.
 local function AnchorVoidClip(entry, text)
 	entry.vfClip:ClearAllPoints()
 	if entry.inverse then
 		entry.vfClip:SetPoint("BOTTOMLEFT", text, "BOTTOMRIGHT")
-		entry.vfClip:SetPoint("TOPRIGHT", entry.gate, "TOPLEFT", FAR, 0)
+		entry.vfClip:SetPoint("TOPRIGHT", entry.gate, "TOPLEFT", VOID_REACH, 0)
 	else
-		entry.vfClip:SetPoint("TOPLEFT", entry.gate, "TOPLEFT")
+		entry.vfClip:SetPoint("TOPLEFT", entry.gate, "TOPLEFT", -VOID_PAD - 8, 0)
 		entry.vfClip:SetPoint("BOTTOMRIGHT", text, "BOTTOMRIGHT")
 	end
 end
 
--- The engine slot that measures Voidfall for one button; rebuilt when the ready stacks change.
-local function BuildVoidSlot(entry, at, makeFormatter)
+-- The engine slot that measures Voidfall for one button; its text turns long from `openFrom` stacks (default `at`).
+-- Rebuilt when `at` changes.
+local function BuildVoidSlot(entry, at, openFrom)
 	if entry.vf and entry.vf.container then
 		entry.vf.container:Hide()
 	end
 	entry.vf = { at = at }
 	ResetVoidClip(entry)
-	local formatter = (makeFormatter or VoidFormatter)(at)
+	local formatter = VoidFormatter(openFrom or at)
 	if not formatter then
 		entry.vf.note = "the client has no number rule formatter, or refused the rule"
 		return
@@ -981,9 +995,11 @@ local function BuildVoidSlot(entry, at, makeFormatter)
 					carrier:SetAllPoints(button)
 					carrier:EnableMouse(false)
 					local text = carrier:CreateFontString(nil, "OVERLAY")
-					text:SetFont(ns.DEFAULT_FONT, 64, "")
+					text:SetFont(ns.DEFAULT_FONT, VOID_FONT, "")
+					text:SetWordWrap(false)
+					text:SetJustifyH("LEFT")
 					text:SetAlpha(0)
-					text:SetPoint("BOTTOMLEFT", entry.gate, "BOTTOMLEFT")
+					text:SetPoint("BOTTOMLEFT", entry.gate, "BOTTOMLEFT", -VOID_PAD, 0)
 					button:SetApplicationCount(text, { formatter = formatter })
 					vf.text = text
 					AnchorVoidClip(entry, text)
@@ -1111,9 +1127,9 @@ local function FeedSoulGlows()
 end
 
 -- Metamorphosis glow: Metamorphosis glows while Voidfall is at or below glowMetaMax stacks (none or 1 by default), so it is
--- pressed before the stacks are spent. One inverse clip, `vfClip`: the slot's stack text is empty up to glowMetaMax
+-- pressed before the stacks are spent. One inverse clip, `vfClip`: the slot's stack text is narrow up to glowMetaMax
 -- stacks and a long run of letters above, and the clip starts where the text ends, so it covers the glow area only while
--- the text is empty. No Voidfall is covered too: before any is seen the clip is open over the whole area, and when the
+-- the text is narrow. No Voidfall is covered too: before any is seen the clip is open over the whole area, and when the
 -- buff drops the text keeps the width of its last count, which is always 1 (the ready buff is spent 3 -> 2 -> 1 -> gone,
 -- and the building buff only leaves at 2 when the ready one replaces it at 3). That is also why the limit is at least 1.
 -- Nothing asks the engine's button whether it is shown: in combat it refuses the call.
@@ -1123,15 +1139,6 @@ local metaEntries = {}
 
 local function MetaMax()
 	return math.max(1, ns.db.glowMetaMax or 1)
-end
-
-local function LowFormatter(max)
-	if not (C_StringUtil and C_StringUtil.CreateNumericRuleFormatter) then
-		return nil
-	end
-	local f = C_StringUtil.CreateNumericRuleFormatter()
-	local ok = pcall(f.SetBreakpoints, f, { { threshold = 0, format = "" }, { threshold = max + 1, format = VOID_WIDE } })
-	return ok and f or nil
 end
 
 local function MetaEntry(button)
@@ -1190,7 +1197,7 @@ local function SyncMetaGlows()
 		StyleVisual(entry.previewVisual, button, db.glowMetaStyle, db.glowMetaColor)
 		StyleVisual(entry.lowVisual, button, db.glowMetaStyle, db.glowMetaColor)
 		if not InCombatLockdown() and (not entry.vf or entry.vf.at ~= max) then
-			BuildVoidSlot(entry, max, LowFormatter) -- opens the clip (no Voidfall seen yet) until the slot's text exists
+			BuildVoidSlot(entry, max, max + 1) -- opens the clip (no Voidfall seen yet) until the slot's text exists
 		end
 	end
 end
@@ -1223,24 +1230,59 @@ local function Ask(obj, method)
 	return v -- may be secret: only Show() it, never test it
 end
 
+-- Where the debug lines go: chat, or a saved snapshot (SaveGlowSnapshot).
+local debugOut = print
+
+local function ShowValue(v)
+	if issecretvalue and issecretvalue(v) then
+		return "hidden"
+	end
+	return tostring(v)
+end
+
+-- obj:method() - base:baseMethod(), rounded, for the debug lines: where an edge sits against the glow area's left edge.
+local function Offset(obj, method, base, baseMethod)
+	local a, b = Ask(obj, method), Ask(base, baseMethod)
+	if issecretvalue and (issecretvalue(a) or issecretvalue(b)) then
+		return "hidden" -- tested before anything compares them
+	end
+	if a == nil or b == nil then
+		return "none"
+	end
+	if type(a) ~= "number" or type(b) ~= "number" then
+		return "refused"
+	end
+	return ("%+d"):format(math.floor(a - b + 0.5))
+end
+
+-- The slot's stack text and the clip, measured from the glow area's left edge (the narrow text ends near -39, the long
+-- one some 2300 further right; an open inverse clip starts left of 0, a closed one far right of the area).
+local function ClipGeometry(entry)
+	local vf = entry.vf
+	return ("area width %s, text %s..%s, clip %s..%s"):format(ShowValue(Ask(entry.gate, "GetWidth")),
+		Offset(vf and vf.text, "GetLeft", entry.gate, "GetLeft"), Offset(vf and vf.text, "GetRight", entry.gate, "GetLeft"),
+		Offset(entry.vfClip, "GetLeft", entry.gate, "GetLeft"), Offset(entry.vfClip, "GetRight", entry.gate, "GetLeft"))
+end
+
 local function MetaGlowDebug(Show)
 	local db = ns.db
-	print(("  Metamorphosis glow: %s, up to %d Voidfall stacks, style %s"):format(db.glowMetaEnabled and "on" or "off",
+	debugOut(("  Metamorphosis glow: %s, up to %d Voidfall stacks, style %s"):format(db.glowMetaEnabled and "on" or "off",
 		MetaMax(), tostring(db.glowMetaStyle)))
 	local n = 0
 	for button, entry in pairs(metaEntries) do
 		if entry.on then
 			n = n + 1
 			local vf = entry.vf
-			print(("    on %s%s: glow alpha %s, open width %s (0 = closed: Voidfall above the limit); Voidfall slot %s, Voidfall seen %s, clip on its text %s, stack text width %s; aspect %s; problem %s%s"):format(
+			debugOut(("    on %s%s: glow alpha %s (holder %s, clip shown %s), open width %s (0 = closed: Voidfall above the limit); Voidfall slot %s, Voidfall seen %s, clip on its text %s, stack text width %s; %s; aspect %s; problem %s%s"):format(
 				button:GetName() or "?", button:IsVisible() and "" or " (hidden)", Show(entry.vfClip:GetAlpha()),
+				Show(entry.holder:GetAlpha()), Show(Ask(entry.vfClip, "IsVisible")),
 				Show(Ask(entry.vfClip, "GetWidth")), vf and vf.container and "built" or "none", tostring(vf and vf.button ~= nil or false),
-				tostring(vf and vf.anchored or false), Show(Ask(vf and vf.text, "GetStringWidth")), AspectText(entry),
-				tostring(vf and vf.note), entry.gateNote and ("; glow area: " .. entry.gateNote) or ""))
+				tostring(vf and vf.anchored or false), Show(Ask(vf and vf.text, "GetStringWidth")), ClipGeometry(entry),
+				AspectText(entry), tostring(vf and vf.note), entry.gateNote and ("; glow area: " .. entry.gateNote) or ""))
 		end
 	end
 	if n == 0 then
-		print("    no bar button holds Metamorphosis (or the glow is off / not Vengeance)")
+		debugOut("    no bar button holds Metamorphosis (or the glow is off / not Vengeance)")
 	end
 end
 
@@ -1253,7 +1295,7 @@ end
 
 local function SoulGlowDebug(Show)
 	local db = ns.db
-	print(("  Soul Fragment glows: %s; Spirit Bomb %s at %d, Soul Cleave %s at %d; Voidfall glow %s at %d stacks (needs fragments: %s)"):format(
+	debugOut(("  Soul Fragment glows: %s; Spirit Bomb %s at %d, Soul Cleave %s at %d; Voidfall glow %s at %d stacks (needs fragments: %s)"):format(
 		db.glowSoulsEnabled and "on" or "off", db.glowBombEnabled and "on" or "off", db.glowBombAt,
 		db.glowCleaveEnabled and "on" or "off", db.glowCleaveAt, db.glowVoidEnabled and "on" or "off", db.glowVoidAt,
 		tostring(db.glowVoidNeedsSouls)))
@@ -1263,16 +1305,16 @@ local function SoulGlowDebug(Show)
 			n = n + 1
 			local fill = entry.gate:GetStatusBarTexture()
 			local vf = entry.vf
-			print(("    %s on %s%s: gate %s (fill %s of %s); Voidfall glow %s, slot %s, Voidfall seen %s, clip on its text %s, open width %s; aspect %s; problem %s%s"):format(
+			debugOut(("    %s on %s%s: gate %s (fill %s of %s); Voidfall glow %s, slot %s, Voidfall seen %s, clip on its text %s, open width %s; %s; aspect %s; problem %s%s"):format(
 				entry.rule.name, button:GetName() or "?", button:IsVisible() and "" or " (hidden)", Show(entry.gate:GetValue()),
 				Show(Ask(fill, "GetWidth")), Show(Ask(entry.gate, "GetWidth")), entry.void and "on" or "off",
 				vf and vf.container and "built" or "none", tostring(vf and vf.button ~= nil or false),
-				tostring(vf and vf.anchored or false), Show(Ask(entry.vfClip, "GetWidth")), AspectText(entry),
+				tostring(vf and vf.anchored or false), Show(Ask(entry.vfClip, "GetWidth")), ClipGeometry(entry), AspectText(entry),
 				tostring(vf and vf.note), entry.gateNote and ("; glow area: " .. entry.gateNote) or ""))
 		end
 	end
 	if n == 0 then
-		print("    no bar button holds Spirit Bomb or Soul Cleave (or the glows are off / not Vengeance)")
+		debugOut("    no bar button holds Spirit Bomb or Soul Cleave (or the glows are off / not Vengeance)")
 	end
 end
 
@@ -1293,6 +1335,51 @@ local function InitSoulGlows()
 			elapsed = 0
 			feed()
 			feedMeta()
+		end
+	end)
+end
+
+-- The glow debug lines, kept in MonroTrackerDB.vengeanceDiag[why] (a second after combat ends, and at logout / reload),
+-- so a glow that misbehaved can be looked at from the saved file without copying chat.
+local function SaveGlowSnapshot(why)
+	if not (MonroTrackerDB and ns.db and IsVengeance()) then
+		return
+	end
+	local lines = {}
+	debugOut = function(line)
+		lines[#lines + 1] = line
+	end
+	local ok, err = pcall(function()
+		local auras = {}
+		for _, id in ipairs(VOIDFALL_IDS) do
+			local okAura, aura = pcall(C_UnitAuras.GetPlayerAuraBySpellID, id)
+			auras[#auras + 1] = ("%d %s"):format(id, not okAura and "error"
+				or aura == nil and "absent" or ("stacks " .. ShowValue(aura.applications)))
+		end
+		lines[#lines + 1] = "  Voidfall now: " .. table.concat(auras, ", ")
+		SoulGlowDebug(ShowValue)
+		MetaGlowDebug(ShowValue)
+	end)
+	debugOut = print
+	if not ok then
+		lines[#lines + 1] = "snapshot failed: " .. tostring(err)
+	end
+	MonroTrackerDB.vengeanceDiag = MonroTrackerDB.vengeanceDiag or {}
+	MonroTrackerDB.vengeanceDiag[why] = { when = date and date("%Y-%m-%d %H:%M:%S"), lines = lines }
+end
+
+local function InitGlowSnapshots()
+	local f = CreateFrame("Frame")
+	f:RegisterEvent("PLAYER_REGEN_ENABLED")
+	f:RegisterEvent("PLAYER_LOGOUT")
+	local save = Guard("glow snapshot", SaveGlowSnapshot)
+	f:SetScript("OnEvent", function(_, event)
+		if event == "PLAYER_LOGOUT" then
+			save("logout or reload")
+		else
+			C_Timer.After(1, function()
+				save("after combat")
+			end)
 		end
 	end)
 end
@@ -1366,6 +1453,7 @@ function ns.InitVengeance()
 	InitSouls()
 	InitVoidfall()
 	InitSoulGlows()
+	InitGlowSnapshots()
 	local events = CreateFrame("Frame")
 	events:RegisterEvent("PLAYER_ENTERING_WORLD")
 	events:RegisterEvent("PLAYER_SPECIALIZATION_CHANGED")
