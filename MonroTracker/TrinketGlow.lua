@@ -246,6 +246,18 @@ local function HoldsSpell(button, ids, names)
 	return name ~= nil and names[name] == true
 end
 
+-- The bar buttons (any supported bar addon) whose action casts one of the spells in `ids` / `names`. Used by the Spirit
+-- Bomb glow (Vengeance.lua), which draws its own glow; the list is the one the regular scan keeps current.
+function ns.ButtonsHoldingSpell(ids, names)
+	local list = {}
+	for button in pairs(buttonSource) do
+		if HoldsSpell(button, ids, names) then
+			list[#list + 1] = button
+		end
+	end
+	return list
+end
+
 function ns.UpdateGlows()
 	local id = GlowingItem()
 	local ids, names = ns.ReadyGlowSpells()

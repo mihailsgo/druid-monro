@@ -638,12 +638,348 @@ local function InitVoidfall()
 	vfPreviewCount:SetText(tostring(PREVIEW_VOIDFALL))
 end
 
+-- Soul Fragment glows on the action bars (Spirit Bomb, Soul Cleave) -----------------------------------------------------
+--
+-- Each rule glows the bar buttons of one spell once you hold at least its number of Soul Fragments, and can add a second,
+-- distinct glow while Voidfall is at its "ready" stacks (by default only on Spirit Bomb, and only together with the
+-- fragments). Both numbers are hidden in combat, so the engine decides what is seen:
+--  * Fragments: the glow lies inside `soulClip`, a frame that clips its children and reaches only as far as the fill of
+--    `gate`, an invisible status bar over (at - 1, at) fed the hidden count: empty below `at`, full from it.
+--  * Voidfall: an engine aura container per button holds one Voidfall slot whose stack text goes through a formatter that
+--    prints nothing below the ready stacks and a long run of letters from them on. That text (invisible) is laid along the
+--    bottom of the glow area, and `vfClip` reaches from the area's top left to the text's bottom right, so it is empty
+--    while the text is empty. When Voidfall drops, the engine hides its button but the text keeps its last width, so
+--    `vfClip` also takes its alpha from the button's (hidden) shown state through SetAlphaFromBoolean.
+-- Nesting `vfClip` inside `soulClip` makes the Voidfall glow need the fragments as well.
+
+local SPIRIT_BOMB = 247454
+local GLOW_RULES = {
+	{ key = "bomb", name = "Spirit Bomb", spellID = SPIRIT_BOMB, on = "glowBombEnabled", at = "glowBombAt",
+		style = "glowBombStyle", color = "glowBombColor", void = "glowBombVoid" },
+	{ key = "cleave", name = "Soul Cleave", spellID = SOUL_CLEAVE, on = "glowCleaveEnabled", at = "glowCleaveAt",
+		style = "glowCleaveStyle", color = "glowCleaveColor", void = "glowCleaveVoid" },
+}
+ns.SOUL_GLOW_RULES = GLOW_RULES
+ns.SOUL_GLOW_STYLES = {
+	{ key = "proc", name = "Blizzard proc" },
+	{ key = "pulse", name = "Pulsing border" },
+}
+local PROC_ATLAS = "UI-HUD-ActionBar-Proc-Loop-Flipbook"
+local VOID_WIDE = string.rep("W", 40) -- with the 64 px font, far wider than any glow area
+local glowEntries = {} -- bar button -> entry, see GlowEntry
+local glowRefresh = 0
+
+local function HasProcAtlas()
+	return C_Texture and C_Texture.GetAtlasInfo and C_Texture.GetAtlasInfo(PROC_ATLAS) ~= nil
+end
+
+-- A glow drawn around `button`: the game's proc flipbook, or a pulsing border; tinted by StyleVisual.
+local function GlowVisual(parent, button)
+	local f = CreateFrame("Frame", nil, parent)
+	f:SetPoint("CENTER", button, "CENTER")
+	f.hasAtlas = HasProcAtlas()
+	f.proc = f:CreateTexture(nil, "OVERLAY")
+	f.proc:SetAllPoints()
+	f.procAnim = f.proc:CreateAnimationGroup()
+	if f.hasAtlas then
+		f.proc:SetAtlas(PROC_ATLAS)
+		f.procAnim:SetLooping("REPEAT")
+		local flip = f.procAnim:CreateAnimation("FlipBook")
+		flip:SetFlipBookRows(6)
+		flip:SetFlipBookColumns(5)
+		flip:SetFlipBookFrames(30)
+		flip:SetDuration(1)
+	end
+	f.border = f:CreateTexture(nil, "OVERLAY")
+	f.border:SetAllPoints()
+	f.border:SetTexture("Interface\\Buttons\\UI-ActionButton-Border")
+	f.border:SetBlendMode("ADD")
+	f.borderAnim = f:CreateAnimationGroup()
+	f.borderAnim:SetLooping("BOUNCE")
+	local fade = f.borderAnim:CreateAnimation("Alpha")
+	fade:SetFromAlpha(1)
+	fade:SetToAlpha(0.3)
+	fade:SetDuration(0.45)
+	fade:SetSmoothing("IN_OUT")
+	return f
+end
+
+local function StyleVisual(f, button, style, color)
+	local w, h = button:GetSize()
+	local proc = style == "proc" and f.hasAtlas
+	local scale = proc and 1.4 or 1.8
+	f:SetSize(w * scale, h * scale)
+	f.proc:SetShown(proc)
+	f.border:SetShown(not proc)
+	f.proc:SetDesaturated(true) -- so the tint is the chosen colour, not gold mixed with it
+	f.proc:SetVertexColor(color.r, color.g, color.b, 1)
+	f.border:SetVertexColor(color.r, color.g, color.b, 1)
+	if proc then
+		f.borderAnim:Stop()
+		if not f.procAnim:IsPlaying() then
+			f.procAnim:Play()
+		end
+	else
+		f.procAnim:Stop()
+		if not f.borderAnim:IsPlaying() then
+			f.borderAnim:Play()
+		end
+	end
+end
+
+-- Keeps `vfClip` empty (zero size) until a Voidfall text exists to measure it by.
+local function CloseVoidClip(entry)
+	entry.vfClip:ClearAllPoints()
+	entry.vfClip:SetPoint("TOPLEFT", entry.gate, "TOPLEFT")
+	entry.vfClip:SetPoint("BOTTOMRIGHT", entry.gate, "TOPLEFT")
+end
+
+local function VoidFormatter(at)
+	if not (C_StringUtil and C_StringUtil.CreateNumericRuleFormatter) then
+		return nil
+	end
+	local f = C_StringUtil.CreateNumericRuleFormatter()
+	local ok = pcall(f.SetBreakpoints, f, { { threshold = 0, format = "" }, { threshold = at, format = VOID_WIDE } })
+	return ok and f or nil
+end
+
+-- The engine slot that measures Voidfall for one button; rebuilt when the ready stacks change.
+local function BuildVoidSlot(entry, at)
+	if entry.vf and entry.vf.container then
+		entry.vf.container:Hide()
+	end
+	entry.vf = { at = at }
+	CloseVoidClip(entry)
+	local formatter = VoidFormatter(at)
+	if not formatter then
+		entry.vf.note = "the client has no number rule formatter, or refused the rule"
+		return
+	end
+	if not C_AddOns.IsAddOnLoaded("Blizzard_AuraContainer") then
+		C_AddOns.LoadAddOn("Blizzard_AuraContainer")
+	end
+	local ids = {}
+	for _, id in ipairs(VOIDFALL_IDS) do
+		ids[id] = true
+	end
+	local vf = entry.vf
+	local ok, err = pcall(function()
+		local container = CreateFrame("AuraContainer", nil, entry.holder, "CustomAuraContainerTemplate")
+		container:SetPoint("CENTER", entry.holder, "CENTER")
+		container:SetSize(1, 1)
+		container:AddAuraSlot("voidfallglow", "HELPFUL", {
+			candidateFilters = { includeSpellIDs = ids },
+			initializeFrame = function(button)
+				local okInit, errInit = pcall(function()
+					vf.button = button
+					button:SetAllPoints(entry.holder)
+					pcall(button.SetMouseClickEnabled, button, false)
+					pcall(button.SetMouseMotionEnabled, button, false)
+					local carrier = CreateFrame("Frame", nil, button)
+					carrier:SetAllPoints(button)
+					carrier:EnableMouse(false)
+					local text = carrier:CreateFontString(nil, "OVERLAY")
+					text:SetFont(ns.DEFAULT_FONT, 64, "")
+					text:SetAlpha(0)
+					text:SetPoint("BOTTOMLEFT", entry.gate, "BOTTOMLEFT")
+					button:SetApplicationCount(text, { formatter = formatter })
+					vf.text = text
+					entry.vfClip:ClearAllPoints()
+					entry.vfClip:SetPoint("TOPLEFT", entry.gate, "TOPLEFT")
+					entry.vfClip:SetPoint("BOTTOMRIGHT", text, "BOTTOMRIGHT")
+				end)
+				if not okInit then
+					vf.note = tostring(errInit)
+				end
+			end,
+		})
+		container:SetUnit("player")
+		container:UpdateAllAuras()
+		vf.container = container
+	end)
+	if not ok then
+		vf.note = tostring(err)
+	end
+end
+
+local function GlowEntry(button)
+	local entry = glowEntries[button]
+	if entry then
+		return entry
+	end
+	entry = {}
+	entry.holder = CreateFrame("Frame", nil, button)
+	entry.holder:SetAllPoints(button)
+	entry.holder:SetFrameLevel(button:GetFrameLevel() + 12)
+	entry.gate = CreateFrame("StatusBar", nil, entry.holder)
+	entry.gate:SetStatusBarTexture("Interface\\Buttons\\WHITE8X8")
+	entry.gate:SetStatusBarColor(0, 0, 0, 0)
+	entry.gate:SetMinMaxValues(0, 1)
+	entry.gate:SetValue(0)
+	entry.soulClip = CreateFrame("Frame", nil, entry.holder)
+	entry.soulClip:SetClipsChildren(true)
+	entry.soulClip:SetPoint("TOPLEFT", entry.gate, "TOPLEFT")
+	entry.soulClip:SetPoint("BOTTOMRIGHT", entry.gate:GetStatusBarTexture(), "BOTTOMRIGHT")
+	entry.soulVisual = GlowVisual(entry.soulClip, button)
+	entry.vfClip = CreateFrame("Frame", nil, entry.soulClip)
+	entry.vfClip:SetClipsChildren(true)
+	entry.vfClip:SetFrameLevel(entry.soulClip:GetFrameLevel() + 4)
+	entry.vfVisual = GlowVisual(entry.vfClip, button)
+	CloseVoidClip(entry)
+	glowEntries[button] = entry
+	return entry
+end
+
+local function GlowActive()
+	local db = ns.db
+	return db.glowSoulsEnabled and (IsVengeance() or ns.IsPreview()) and ns.ButtonsHoldingSpell ~= nil
+end
+
+-- Attaches glows to the buttons holding a rule's spell and styles them; detaches the rest. Cheap enough for twice a second.
+local function SyncSoulGlows()
+	local db = ns.db
+	local active = GlowActive()
+	local wanted = {}
+	if active then
+		for _, rule in ipairs(GLOW_RULES) do
+			if db[rule.on] then
+				local ids, names = { [rule.spellID] = true }, {}
+				local override = C_Spell.GetOverrideSpell and C_Spell.GetOverrideSpell(rule.spellID)
+				if override and not (issecretvalue and issecretvalue(override)) then
+					ids[override] = true
+				end
+				local name = C_Spell.GetSpellName(rule.spellID)
+				if name and not (issecretvalue and issecretvalue(name)) then
+					names[name] = true
+				end
+				for _, button in ipairs(ns.ButtonsHoldingSpell(ids, names)) do
+					wanted[button] = rule
+				end
+			end
+		end
+	end
+	for button, entry in pairs(glowEntries) do
+		if not wanted[button] then
+			entry.holder:Hide()
+			entry.rule = nil
+		end
+	end
+	local previewing = ns.IsPreview()
+	for button, rule in pairs(wanted) do
+		local entry = GlowEntry(button)
+		entry.rule = rule
+		entry.holder:Show()
+		-- The glow area: the button plus room for the glow around it.
+		local w, h = button:GetSize()
+		local m = math.max(w, h) * 0.45
+		entry.gate:ClearAllPoints()
+		entry.gate:SetPoint("TOPLEFT", button, "TOPLEFT", -m, m)
+		entry.gate:SetPoint("BOTTOMRIGHT", button, "BOTTOMRIGHT", m, -m)
+		local at = db[rule.at]
+		entry.gate:SetMinMaxValues(at - 1, at)
+		StyleVisual(entry.soulVisual, button, db[rule.style], db[rule.color])
+		StyleVisual(entry.vfVisual, button, db.glowVoidStyle, db.glowVoidColor)
+
+		local void = db.glowVoidEnabled and db[rule.void]
+		entry.vfClip:SetShown(void and true or false)
+		entry.vfClip:SetParent(db.glowVoidNeedsSouls and entry.soulClip or entry.holder)
+		entry.vfClip:SetFrameLevel(entry.soulClip:GetFrameLevel() + 4)
+		if void and previewing then
+			entry.vfClip:ClearAllPoints()
+			entry.vfClip:SetPoint("TOPLEFT", entry.gate, "TOPLEFT")
+			entry.vfClip:SetPoint("BOTTOMRIGHT", entry.gate, "BOTTOMRIGHT")
+			entry.previewOpen = true
+		elseif void then
+			if not entry.vf or entry.vf.at ~= db.glowVoidAt then
+				BuildVoidSlot(entry, db.glowVoidAt) -- closes the clip; the slot's text reopens it once Voidfall is seen
+			elseif entry.previewOpen then
+				if entry.vf.text then
+					entry.vfClip:ClearAllPoints()
+					entry.vfClip:SetPoint("TOPLEFT", entry.gate, "TOPLEFT")
+					entry.vfClip:SetPoint("BOTTOMRIGHT", entry.vf.text, "BOTTOMRIGHT")
+				else
+					CloseVoidClip(entry)
+				end
+			end
+			entry.previewOpen = nil
+		end
+	end
+end
+
+-- Ten times a second: feed the hidden counts to the gates.
+local function FeedSoulGlows()
+	local previewing = ns.IsPreview()
+	local souls = ReadSouls()
+	for _, entry in pairs(glowEntries) do
+		if entry.rule and entry.holder:IsShown() then
+			local _, at = entry.gate:GetMinMaxValues()
+			entry.gate:SetValue(previewing and at or souls)
+			if previewing then
+				entry.vfClip:SetAlpha(1)
+			elseif entry.vf and entry.vf.button then
+				local ok, shown = pcall(entry.vf.button.IsShown, entry.vf.button)
+				if not (ok and pcall(entry.vfClip.SetAlphaFromBoolean, entry.vfClip, shown, 1, 0)) then
+					entry.vfClip:SetAlpha(1) -- no way to follow the button: the text width alone decides
+					entry.noAlpha = true
+				end
+			end
+		end
+	end
+end
+
+function ns.ApplySoulGlows()
+	SyncSoulGlows()
+	FeedSoulGlows()
+end
+
+local function SoulGlowDebug(Show)
+	local db = ns.db
+	print(("  Soul Fragment glows: %s; Spirit Bomb %s at %d, Soul Cleave %s at %d; Voidfall glow %s at %d stacks (needs fragments: %s)"):format(
+		db.glowSoulsEnabled and "on" or "off", db.glowBombEnabled and "on" or "off", db.glowBombAt,
+		db.glowCleaveEnabled and "on" or "off", db.glowCleaveAt, db.glowVoidEnabled and "on" or "off", db.glowVoidAt,
+		tostring(db.glowVoidNeedsSouls)))
+	local n = 0
+	for button, entry in pairs(glowEntries) do
+		if entry.rule then
+			n = n + 1
+			local fill = entry.gate:GetStatusBarTexture()
+			local vf = entry.vf
+			print(("    %s on %s%s: gate %s (fill %s of %s); Voidfall slot %s, button %s, text %s, alpha follows button %s, problem %s"):format(
+				entry.rule.name, button:GetName() or "?", button:IsVisible() and "" or " (hidden)", Show(entry.gate:GetValue()),
+				Show(fill and fill:GetWidth()), Show(entry.gate:GetWidth()), vf and vf.container and "built" or "none",
+				tostring(vf and vf.button ~= nil or false), tostring(vf and vf.text ~= nil or false), tostring(not entry.noAlpha),
+				tostring(vf and vf.note)))
+		end
+	end
+	if n == 0 then
+		print("    no bar button holds Spirit Bomb or Soul Cleave (or the glows are off / not Vengeance)")
+	end
+end
+
+local function InitSoulGlows()
+	local driver = CreateFrame("Frame")
+	local elapsed = 0
+	driver:SetScript("OnUpdate", function(_, dt)
+		elapsed = elapsed + dt
+		glowRefresh = glowRefresh + dt
+		if glowRefresh >= 0.5 then
+			glowRefresh = 0
+			SyncSoulGlows()
+		end
+		if elapsed >= POLL then
+			elapsed = 0
+			FeedSoulGlows()
+		end
+	end)
+end
+
 -- Entry points ---------------------------------------------------------------------------------------------------------
 
 function ns.ApplyVengeance()
 	ns.ApplyFury()
 	ns.ApplySouls()
 	ns.ApplyVoidfall()
+	ns.ApplySoulGlows()
 end
 
 -- /mtr vengeancedebug
@@ -686,12 +1022,14 @@ function ns.VengeanceDebug()
 		local name = C_Spell.GetSpellName and C_Spell.GetSpellName(id)
 		print(("    %d %s: %s"):format(id, tostring(name), state))
 	end
+	SoulGlowDebug(Show)
 end
 
 function ns.InitVengeance()
 	InitFury()
 	InitSouls()
 	InitVoidfall()
+	InitSoulGlows()
 	local events = CreateFrame("Frame")
 	events:RegisterEvent("PLAYER_ENTERING_WORLD")
 	events:RegisterEvent("PLAYER_SPECIALIZATION_CHANGED")

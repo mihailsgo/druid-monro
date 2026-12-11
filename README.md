@@ -201,6 +201,14 @@ none of them is read by Lua:
   in or out of combat. The stack number turns gold from **Ready at** stacks (default 3, meteors ready), a comparison the
   engine makes through a number formatter. A dim icon sits underneath while you have no Voidfall. The slot matches spell IDs
   1256301, 1256302 and 1256322 (MiniAuras lists all three as "Voidfall"); which one is the stacking buff is not confirmed yet.
+- **Fragment glows** (own sidebar entry): **Spirit Bomb** glows on your action bars from 5 Soul Fragments and **Soul
+  Cleave** from 3 (each: on/off, count, Blizzard proc or pulsing border, colour). A separate **Voidfall** glow (own style
+  and colour, purple proc by default) shows on top while Voidfall is at 3 stacks - on Spirit Bomb by default, optionally on
+  Soul Cleave, and by default only together with the fragments. Works on the bars the Glow page supports (default bars,
+  ButtonForge, Bartender4/ElvUI). In combat Lua never sees either number: the fragment glow sits in a clipping frame sized
+  by the fill of an invisible status bar fed the count, and the Voidfall glow in a clipping frame sized by the width of an
+  invisible engine aura text that is empty below the ready stacks; its alpha follows the engine's Voidfall button through
+  `SetAlphaFromBoolean`, so it goes away when Voidfall drops.
 - `/mtr vengeancedebug` shows the spec, what each display reads, whether the Voidfall engine display was built, and which of
   the three Voidfall IDs are on you right now (readable out of combat).
 

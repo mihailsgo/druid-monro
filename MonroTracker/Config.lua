@@ -1220,6 +1220,46 @@ local function BuildSoulFragmentsPage()
 	BoundSlider(iconOpts, "sfIconFontSize", "Stack number size", 0, -90, 10, 72)
 end
 
+-- Dropdown of the Soul Fragment glow styles bound to one setting.
+local function GlowStyleDropdown(c, key, x, y)
+	widgets[key] = Dropdown(c, x, y, 180, function()
+		return ns.SOUL_GLOW_STYLES
+	end, function(item)
+		return ns.db[key] == item.key
+	end, function(item)
+		ns.db[key] = item.key
+	end)
+end
+
+local function BuildSoulGlowPage()
+	local page = Page("soulglow", "Fragment glows",
+		"Glows on your action bars (Vengeance): Spirit Bomb and Soul Cleave from the number of Soul Fragments you choose, and a glow of its own while Voidfall is at its ready stacks. The game itself decides, so it works in combat.")
+	local c = FeaturePanel(page, "glowSoulsEnabled", "Glow abilities from Soul Fragments", 505)
+	local COL2 = 215
+
+	local function Section(y, title, enabledKey, voidKey, atKey, styleKey, colorKey)
+		Label(c, title, 0, y, "GameFontNormalLarge")
+		BoundCheckbox(c, enabledKey, "Glow it", 0, y - 20)
+		BoundCheckbox(c, voidKey, "Voidfall glow on it too", COL2, y - 20)
+		BoundSlider(c, atKey, "From (fragments)", 0, y - 54, 1, 6)
+		GlowStyleDropdown(c, styleKey, 0, y - 104)
+		widgets[colorKey] = ColorSwatch(c, 200, y - 104, function()
+			return ns.db[colorKey]
+		end)
+	end
+	Section(0, "Spirit Bomb", "glowBombEnabled", "glowBombVoid", "glowBombAt", "glowBombStyle", "glowBombColor")
+	Section(-150, "Soul Cleave", "glowCleaveEnabled", "glowCleaveVoid", "glowCleaveAt", "glowCleaveStyle", "glowCleaveColor")
+
+	Label(c, "Voidfall", 0, -300, "GameFontNormalLarge")
+	BoundCheckbox(c, "glowVoidEnabled", "Own glow at Voidfall stacks", 0, -320)
+	BoundCheckbox(c, "glowVoidNeedsSouls", "Only with the fragments too", COL2, -320)
+	BoundSlider(c, "glowVoidAt", "From (Voidfall stacks)", 0, -354, 1, 6)
+	GlowStyleDropdown(c, "glowVoidStyle", 0, -404)
+	widgets.glowVoidColor = ColorSwatch(c, 200, -404, function()
+		return ns.db.glowVoidColor
+	end)
+end
+
 local function BuildVoidfallPage()
 	local page = Page("voidfall", "Voidfall",
 		"The Voidfall buff (Annihilator) with its stacks, drawn by the game so it works in combat. The number turns gold from the stacks you choose (3 = meteors ready).")
@@ -1954,6 +1994,9 @@ local function BuildMainPanel()
 		Nav("voidfall", "Voidfall", function()
 			return ns.db.vfEnabled
 		end)
+		Nav("soulglow", "Fragment glows", function()
+			return ns.db.glowSoulsEnabled
+		end)
 	end
 	Nav("extdef", "External defensives", function()
 		return ns.db.edEnabled
@@ -2009,6 +2052,7 @@ local function BuildMainPanel()
 		SafeBuild(BuildFuryPage, "BuildFuryPage")
 		SafeBuild(BuildSoulFragmentsPage, "BuildSoulFragmentsPage")
 		SafeBuild(BuildVoidfallPage, "BuildVoidfallPage")
+		SafeBuild(BuildSoulGlowPage, "BuildSoulGlowPage")
 	end
 	SafeBuild(BuildExtDefPage, "BuildExtDefPage")
 	SafeBuild(BuildAbsorbPage, "BuildAbsorbPage")

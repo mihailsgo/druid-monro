@@ -128,6 +128,24 @@ ns.defaults = {
 	sfX = 0,
 	sfY = -124,
 
+	-- Vengeance: glows on the action bars from your Soul Fragments (and Voidfall), drawn so they work in combat
+	glowSoulsEnabled = true,
+	glowBombEnabled = true, -- Spirit Bomb glows from glowBombAt fragments
+	glowBombAt = 5,
+	glowBombStyle = "proc", -- proc | pulse
+	glowBombColor = { r = 1, g = 0.82, b = 0.25 },
+	glowBombVoid = true, -- and gets the Voidfall glow on top while Voidfall is ready
+	glowCleaveEnabled = true, -- Soul Cleave glows from glowCleaveAt fragments
+	glowCleaveAt = 3,
+	glowCleaveStyle = "pulse",
+	glowCleaveColor = { r = 0.4, g = 0.9, b = 1 },
+	glowCleaveVoid = false,
+	glowVoidEnabled = true, -- the Voidfall glow, at glowVoidAt stacks
+	glowVoidAt = 3,
+	glowVoidNeedsSouls = true, -- only while the spell's own fragment glow is on too
+	glowVoidStyle = "proc",
+	glowVoidColor = { r = 0.7, g = 0.3, b = 1 },
+
 	vfEnabled = true, -- Voidfall (Annihilator) icon with its stacks, drawn by the engine so it works in combat
 	vfSize = 44,
 	vfFontSize = 24,
