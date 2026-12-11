@@ -57,6 +57,7 @@ ns.defaults = {
 	energySplit = 50, -- energy value where the split line sits; energy past it is drawn in energyAboveColor. 0 = no line
 	energyAboveColor = { r = 0.15, g = 0.9, b = 0.2 },
 	energyAboveWhole = false, -- once energy reaches the line, draw the whole fill in energyAboveColor, not only the part past it
+	energyGlow = true, -- once energy reaches the line, a pulsing border around the side past it (the whole bar with energyAboveWhole)
 	energyShowText = true,
 	energyCombatOnly = false,
 	energyX = 0,

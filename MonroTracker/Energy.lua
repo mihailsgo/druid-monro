@@ -4,7 +4,13 @@ local ENERGY = Enum.PowerType.Energy
 local DEFAULT_MAX = 100 -- used until the client lets us read the real maximum
 local BAR_TEXTURE = "Interface\\TargetingFrame\\UI-StatusBar"
 
+local GLOW_TEXTURE = "Interface\\Buttons\\WHITE8X8"
+
 local frame, below, above, gate, line, text
+local glow, glowAnim, washAbove, washBelow
+local glowBars = {} -- every status bar of the glow, all fed the raw energy
+local glowGates = {} -- the ones that are empty below the line and full from the line on
+local rings = {} -- { o = outer offset, t = thickness, lighten =, alpha =, top =, bottom =, left =, right = }
 local knownMax = DEFAULT_MAX -- last maximum energy the client showed us (it may hide it in combat)
 local layoutMax, layoutSplit -- what the fill is currently laid out for
 
@@ -57,12 +63,53 @@ local function PreviewValue(max)
 	return math.floor(max * 0.75)
 end
 
+-- `c` moved the fraction `f` of the way to white.
+local function Lighten(c, f)
+	return c.r + (1 - c.r) * f, c.g + (1 - c.g) * f, c.b + (1 - c.b) * f
+end
+
+-- The glow is a pulsing border and halo around the side of the bar past the line (the whole bar with "recolor the whole
+-- bar"), plus a wash that lights up the fill there. Like the fill it is made of status bars: the border's range is just
+-- below the line up to the line, so it is empty below the line and full from the line on, and the wash follows the
+-- fill past the line. So the glow never has to read or compare the number the client hides in combat.
+-- `left` is where the glowing side starts, in pixels from the panel's left edge.
+local function LayoutGlow(max, split, left)
+	local db = ns.db
+	if not split or not db.energyGlow then
+		glow:Hide()
+		glowAnim:Stop()
+		return
+	end
+	for _, ring in ipairs(rings) do
+		local o = ring.o
+		ring.top:ClearAllPoints()
+		ring.top:SetPoint("TOPLEFT", frame, "TOPLEFT", left - o, o)
+		ring.top:SetPoint("TOPRIGHT", frame, "TOPRIGHT", o, o)
+		ring.bottom:ClearAllPoints()
+		ring.bottom:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", left - o, -o)
+		ring.bottom:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", o, -o)
+		ring.left:ClearAllPoints()
+		ring.left:SetPoint("TOPLEFT", frame, "TOPLEFT", left - o, o)
+		ring.left:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", left - o, -o)
+	end
+	for _, g in ipairs(glowGates) do
+		g:SetMinMaxValues(split - 0.5, split)
+	end
+	washAbove:SetMinMaxValues(split, max)
+	washBelow:SetShown(db.energyAboveWhole)
+	glow:Show()
+	if not glowAnim:IsPlaying() then
+		glowAnim:Play()
+	end
+end
+
 -- With a split line the fill is two bars side by side: the left one covers energy 0 up to the line, the right one the
 -- line up to the maximum, in the "past the line" color. Both are fed the raw energy, so nothing has to compare it with
 -- the line (the client hides the number in combat). Without a line the left bar covers the whole width.
 local function Layout(max)
 	local db = ns.db
 	local split = SplitValue(max)
+	local glowLeft = 0
 	below:ClearAllPoints()
 	below:SetPoint("TOPLEFT", 1, -1)
 	if split then
@@ -81,6 +128,9 @@ local function Layout(max)
 		line:SetPoint("TOP", frame, "TOPLEFT", 1 + x, -1)
 		line:SetPoint("BOTTOM", frame, "BOTTOMLEFT", 1 + x, 1)
 		line:Show()
+		if not db.energyAboveWhole then
+			glowLeft = 1 + x
+		end
 	else
 		below:SetPoint("BOTTOMRIGHT", -1, 1)
 		below:SetMinMaxValues(0, max)
@@ -88,6 +138,7 @@ local function Layout(max)
 		gate:Hide()
 		line:Hide()
 	end
+	LayoutGlow(max, split, glowLeft)
 	layoutMax, layoutSplit = max, split
 end
 
@@ -108,6 +159,14 @@ local function UpdateEnergy()
 	below:SetValue(cur)
 	above:SetValue(cur)
 	gate:SetValue(cur)
+	if glow:IsShown() then
+		if not glowAnim:IsPlaying() then
+			glowAnim:Play() -- in case hiding the bar stopped it
+		end
+		for _, g in ipairs(glowBars) do
+			g:SetValue(cur)
+		end
+	end
 	if ns.db.energyShowText then
 		if not pcall(function()
 			text:SetFormattedText("%d", cur)
@@ -128,6 +187,16 @@ function ns.ApplyEnergy()
 	below:SetStatusBarColor(db.energyColor.r, db.energyColor.g, db.energyColor.b, 1)
 	above:SetStatusBarColor(db.energyAboveColor.r, db.energyAboveColor.g, db.energyAboveColor.b, 1)
 	gate:SetStatusBarColor(db.energyAboveColor.r, db.energyAboveColor.g, db.energyAboveColor.b, 1)
+	-- The glow takes the past-the-line color, lightened so it stands out from the fill.
+	for _, ring in ipairs(rings) do
+		local r, g, b = Lighten(db.energyAboveColor, ring.lighten)
+		for _, edge in ipairs({ ring.top, ring.bottom, ring.left, ring.right }) do
+			edge:SetStatusBarColor(r, g, b, ring.alpha)
+		end
+	end
+	local wr, wg, wb = Lighten(db.energyAboveColor, 0.6)
+	washAbove:SetStatusBarColor(wr, wg, wb, 0.4)
+	washBelow:SetStatusBarColor(wr, wg, wb, 0.4)
 
 	local size = math.max(8, math.floor(db.energyHeight * 0.7))
 	text:SetFont(ns.DEFAULT_FONT, size, "OUTLINE")
@@ -154,6 +223,9 @@ function ns.EnergyDebug()
 		tostring(frame:IsShown()), tostring(ShowsForReal()), tostring(ns.IsFeral()), tostring(InCatForm()), tostring(knownMax),
 		tostring(ns.db.energySplit), layoutSplit and "shown" or "hidden", tostring(ns.db.energyAboveWhole),
 		tostring(secretCur), tostring(secretMax)))
+	local lo, hi = rings[1].top:GetMinMaxValues()
+	print(("  glow: on=%s shown=%s pulsing=%s border fills from %s to %s"):format(
+		tostring(ns.db.energyGlow), tostring(glow:IsShown()), tostring(glowAnim:IsPlaying()), tostring(lo), tostring(hi)))
 end
 
 function ns.InitEnergy()
@@ -185,10 +257,55 @@ function ns.InitEnergy()
 	gate:SetFrameLevel(below:GetFrameLevel() + 1)
 	gate:Hide()
 
-	-- The split line and the number sit on their own frame above the fill so it never covers them.
+	-- Glow once energy reaches the line: a pulsing border and halo around the side past it (see LayoutGlow).
+	glow = CreateFrame("Frame", nil, frame)
+	glow:SetAllPoints()
+	glow:SetFrameLevel(gate:GetFrameLevel() + 1)
+	glow:Hide()
+	local function GlowBar(isGate)
+		local g = CreateFrame("StatusBar", nil, glow)
+		g:SetStatusBarTexture(GLOW_TEXTURE)
+		g:GetStatusBarTexture():SetBlendMode("ADD")
+		g:SetMinMaxValues(0, 1)
+		g:SetValue(0)
+		glowBars[#glowBars + 1] = g
+		if isGate then
+			glowGates[#glowGates + 1] = g
+		end
+		return g
+	end
+	-- A border `t` thick whose outer edge is `o` outside the glowing side. LayoutGlow anchors the edges that move with
+	-- the line; the right edge always sits at the end of the bar.
+	local function Ring(o, t, lighten, alpha)
+		local ring = { o = o, t = t, lighten = lighten, alpha = alpha }
+		ring.top, ring.bottom, ring.left, ring.right = GlowBar(true), GlowBar(true), GlowBar(true), GlowBar(true)
+		ring.top:SetHeight(t)
+		ring.bottom:SetHeight(t)
+		ring.left:SetWidth(t)
+		ring.right:SetWidth(t)
+		ring.right:SetPoint("TOPRIGHT", frame, "TOPRIGHT", o, o)
+		ring.right:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", o, -o)
+		rings[#rings + 1] = ring
+	end
+	Ring(9, 4, 0, 0.5) -- soft outer halo
+	Ring(5, 5, 0.45, 1) -- bright border
+	washAbove = GlowBar(false) -- the fill past the line lights up
+	washAbove:SetAllPoints(above)
+	washBelow = GlowBar(true) -- and the fill before it, with "recolor the whole bar"
+	washBelow:SetAllPoints(below)
+	washBelow:Hide()
+	glowAnim = glow:CreateAnimationGroup()
+	glowAnim:SetLooping("BOUNCE")
+	local fade = glowAnim:CreateAnimation("Alpha")
+	fade:SetFromAlpha(1)
+	fade:SetToAlpha(0.35)
+	fade:SetDuration(0.4)
+	fade:SetSmoothing("IN_OUT")
+
+	-- The split line and the number sit on their own frame above the fill and the glow so they never cover them.
 	local top = CreateFrame("Frame", nil, frame)
 	top:SetAllPoints()
-	top:SetFrameLevel(gate:GetFrameLevel() + 1)
+	top:SetFrameLevel(gate:GetFrameLevel() + 3)
 	line = top:CreateTexture(nil, "ARTWORK")
 	line:SetColorTexture(1, 1, 1, 0.9)
 	line:SetWidth(2)

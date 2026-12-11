@@ -97,10 +97,15 @@ with a white **split line** at an energy value you choose (default 50). Energy p
 - **Color** for the fill up to the line and **Color past the split line** for the fill beyond it.
 - **Recolor the whole bar once energy reaches the line** - off by default; when on, the whole fill turns the past-the-line
   color from the line on, not only the part to the right of it.
+- **Glow the side past the line once energy reaches it** - on by default. A pulsing border and halo in the past-the-line
+  color appear around the part of the bar to the right of the line as soon as energy reaches it, and the fill there
+  lights up, so you notice it without reading the bar. With **Recolor the whole bar** on, the glow goes around the whole bar.
 - **Width**, **height**, **Show energy number** and **Only show in combat** work like the rage panel's.
-- **Location** - drag it. While previewing outside Cat Form the bar shows energy halfway past the line, so both colors are visible.
+- **Location** - drag it. While previewing outside Cat Form the bar shows energy halfway past the line, so both colors
+  and the glow are visible.
 - The client hides the energy number from addons in combat; the bar never compares it with the line (each side of the line
-  is its own bar fed the raw value), so the colors stay right in combat. `/mtr energydebug` prints what the bar reads.
+  is its own bar fed the raw value, and the glow is built the same way), so the colors and the glow stay right in combat.
+  `/mtr energydebug` prints what the bar reads.
 
 #### Runic power bar (Death Knight)
 Death Knight only, shown in the sidebar as **Runic power bar**. The same kind of bar as the rage panel, for runic power, with a

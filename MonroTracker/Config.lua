@@ -984,7 +984,7 @@ local function BuildEnergyPage()
 	local page = Page(
 		"energy",
 		"Energy bar",
-		"A bar showing your energy while a Feral druid is in Cat Form. Energy past a split line you choose is drawn in its own color."
+		"A bar showing your energy while a Feral druid is in Cat Form. Energy past a split line you choose is drawn in its own color, and that side of the bar glows once energy reaches the line."
 	)
 	local p = Panel(page, "Show the energy bar", function()
 		return ns.db.energyEnabled
@@ -993,7 +993,7 @@ local function BuildEnergyPage()
 	end)
 	p:SetPoint("TOPLEFT", 0, PAGE_TOP)
 	p:SetPoint("TOPRIGHT", 0, PAGE_TOP)
-	p:SetHeight(380)
+	p:SetHeight(410)
 	widgets.energyEnabled = p.toggle
 	local c = p.content
 
@@ -1031,13 +1031,19 @@ local function BuildEnergyPage()
 		ns.db.energyAboveWhole = v
 	end)
 
-	widgets.energyShowText = Checkbox(c, "Show energy number", 0, -256, function()
+	widgets.energyGlow = Checkbox(c, "Glow the side past the line once energy reaches it", 0, -256, function()
+		return ns.db.energyGlow
+	end, function(v)
+		ns.db.energyGlow = v
+	end)
+
+	widgets.energyShowText = Checkbox(c, "Show energy number", 0, -286, function()
 		return ns.db.energyShowText
 	end, function(v)
 		ns.db.energyShowText = v
 	end)
 
-	widgets.energyCombatOnly = Checkbox(c, "Only show in combat", 0, -286, function()
+	widgets.energyCombatOnly = Checkbox(c, "Only show in combat", 0, -316, function()
 		return ns.db.energyCombatOnly
 	end, function(v)
 		ns.db.energyCombatOnly = v
