@@ -696,9 +696,18 @@ end
 --  * Voidfall: an engine aura container per button holds one Voidfall slot whose stack text goes through a formatter that
 --    prints nothing below the ready stacks and a long run of letters from them on. That text (invisible) is laid along the
 --    bottom of the glow area, and `vfClip` reaches from the area's top left to the text's bottom right, so it is empty
---    while the text is empty. When Voidfall drops, the engine hides its button but the text keeps its last width, so
---    `vfClip` also takes its alpha from the button's (hidden) shown state through SetAlphaFromBoolean.
+--    while the text is empty. When Voidfall drops the text keeps its last width; the stacks always run out through 1
+--    (combat log: 3 -> 2 -> 1 -> gone), which prints nothing, so the clip is closed then too.
 -- Nesting `vfClip` inside `soulClip` makes the Voidfall glow need the fragments as well.
+--
+-- The engine's rules (12.1, as EllesmereUI documents them; the "Anchoring disallowed ... UntrustedLayoutScriptExecution"
+-- error in MonroTrackerDB.vengeanceErrors was the first one):
+--  * An aura container stamps a layout aspect on everything in it, and only a frame that carries the aspect from its
+--    creation may anchor to that content. So the clips that follow the stack text are made with Blizzard's
+--    DisableUntrustedLayoutScriptsTemplate (AspectFrame); a plain frame anchored to the text was refused.
+--  * In combat the engine's button refuses every call from addon code outside its creation window (IsShown included),
+--    and the frames the engine content hangs from may not be moved, shown or hidden. So the glow area is placed once
+--    (again only out of combat), holders go by alpha in combat, and nothing reads the engine's button in combat.
 
 local SPIRIT_BOMB = 247454
 local GLOW_RULES = {
@@ -846,11 +855,69 @@ local function StyleVisual(f, button, style, color)
 	end
 end
 
+-- A frame that may anchor to the engine's stack text: it carries the engine's layout aspect from birth (see above). The
+-- aspect only stops the frame's own OnSizeChanged scripts, which nothing here uses. Returns the frame and whether it
+-- got the aspect (a client without the template gets a plain frame, whose anchor to the text is then refused).
+local ASPECT_TEMPLATE = "DisableUntrustedLayoutScriptsTemplate"
+local function AspectFrame(parent)
+	local known = C_XMLUtil and C_XMLUtil.GetTemplateInfo and C_XMLUtil.GetTemplateInfo(ASPECT_TEMPLATE)
+	if known then
+		local ok, f = pcall(CreateFrame, "Frame", nil, parent, ASPECT_TEMPLATE)
+		if ok and f then
+			return f, true
+		end
+	end
+	return CreateFrame("Frame", nil, parent), false
+end
+
+-- Places the glow area around the button. The engine's stack text hangs from it, so once that exists it is only moved
+-- out of combat (and only when the size changed); SetPoint on the two corners replaces them without clearing first,
+-- so a refused call cannot leave the area without anchors.
+local function PlaceGate(entry, button)
+	local m = GlowMargin(button)
+	if entry.gateMargin == m or (entry.gateMargin and InCombatLockdown()) then
+		return
+	end
+	local ok, err = pcall(function()
+		entry.gate:SetPoint("TOPLEFT", button, "TOPLEFT", -m, m)
+		entry.gate:SetPoint("BOTTOMRIGHT", button, "BOTTOMRIGHT", m, -m)
+	end)
+	if ok then
+		entry.gateMargin = m
+	else
+		entry.gateNote = tostring(err)
+	end
+end
+
+-- Shows or hides a holder (it holds an engine container): by alpha, plus the shown state when that changes, which
+-- the client may refuse in combat.
+local function ShowHolder(entry, on)
+	entry.holder:SetAlpha(on and 1 or 0)
+	if entry.holder:IsShown() ~= on then
+		pcall(entry.holder.SetShown, entry.holder, on)
+	end
+end
+
 -- Keeps `vfClip` empty (zero size) until a Voidfall text exists to measure it by.
 local function CloseVoidClip(entry)
 	entry.vfClip:ClearAllPoints()
 	entry.vfClip:SetPoint("TOPLEFT", entry.gate, "TOPLEFT")
 	entry.vfClip:SetPoint("BOTTOMRIGHT", entry.gate, "TOPLEFT")
+end
+
+-- The whole glow area: the inverse (Metamorphosis) clip before any Voidfall has been seen, i.e. 0 stacks.
+local function OpenVoidClip(entry)
+	entry.vfClip:ClearAllPoints()
+	entry.vfClip:SetPoint("TOPLEFT", entry.gate, "TOPLEFT")
+	entry.vfClip:SetPoint("BOTTOMRIGHT", entry.gate, "BOTTOMRIGHT")
+end
+
+local function ResetVoidClip(entry)
+	if entry.inverse then
+		OpenVoidClip(entry)
+	else
+		CloseVoidClip(entry)
+	end
 end
 
 local function VoidFormatter(at)
@@ -884,7 +951,7 @@ local function BuildVoidSlot(entry, at, makeFormatter)
 		entry.vf.container:Hide()
 	end
 	entry.vf = { at = at }
-	CloseVoidClip(entry)
+	ResetVoidClip(entry)
 	local formatter = (makeFormatter or VoidFormatter)(at)
 	if not formatter then
 		entry.vf.note = "the client has no number rule formatter, or refused the rule"
@@ -920,6 +987,7 @@ local function BuildVoidSlot(entry, at, makeFormatter)
 					button:SetApplicationCount(text, { formatter = formatter })
 					vf.text = text
 					AnchorVoidClip(entry, text)
+					vf.anchored = true
 				end)
 				if not okInit then
 					vf.note = tostring(errInit)
@@ -954,10 +1022,15 @@ local function GlowEntry(button)
 	entry.soulClip:SetPoint("TOPLEFT", entry.gate, "TOPLEFT")
 	entry.soulClip:SetPoint("BOTTOMRIGHT", entry.gate:GetStatusBarTexture(), "BOTTOMRIGHT")
 	entry.soulVisual = GlowVisual(entry.soulClip, button)
-	entry.vfClip = CreateFrame("Frame", nil, entry.soulClip)
+	entry.vfClip, entry.aspect = AspectFrame(entry.soulClip)
 	entry.vfClip:SetClipsChildren(true)
 	entry.vfClip:SetFrameLevel(entry.soulClip:GetFrameLevel() + 4)
 	entry.vfVisual = GlowVisual(entry.vfClip, button)
+	-- The preview's Voidfall glow, on a frame of its own so the clip never has to be moved off the stack text.
+	entry.vfPreview = CreateFrame("Frame", nil, entry.soulClip)
+	entry.vfPreview:SetAllPoints(entry.holder)
+	entry.vfPreviewVisual = GlowVisual(entry.vfPreview, button)
+	entry.vfParent = entry.soulClip
 	CloseVoidClip(entry)
 	glowEntries[button] = entry
 	return entry
@@ -992,46 +1065,33 @@ local function SyncSoulGlows()
 		end
 	end
 	for button, entry in pairs(glowEntries) do
-		if not wanted[button] then
-			entry.holder:Hide()
+		if not wanted[button] and entry.rule then
+			ShowHolder(entry, false)
 			entry.rule = nil
 		end
 	end
-	local previewing = ns.IsPreview()
 	for button, rule in pairs(wanted) do
 		local entry = GlowEntry(button)
 		entry.rule = rule
-		entry.holder:Show()
-		-- The glow area: the button plus room for the glow around it.
-		local m = GlowMargin(button)
-		entry.gate:ClearAllPoints()
-		entry.gate:SetPoint("TOPLEFT", button, "TOPLEFT", -m, m)
-		entry.gate:SetPoint("BOTTOMRIGHT", button, "BOTTOMRIGHT", m, -m)
+		ShowHolder(entry, true)
+		PlaceGate(entry, button) -- the glow area: the button plus room for the glow around it
 		local at = db[rule.at]
 		entry.gate:SetMinMaxValues(at - 1, at)
 		StyleVisual(entry.soulVisual, button, db[rule.style], db[rule.color])
 		StyleVisual(entry.vfVisual, button, db.glowVoidStyle, db.glowVoidColor)
+		StyleVisual(entry.vfPreviewVisual, button, db.glowVoidStyle, db.glowVoidColor)
 
-		local void = db.glowVoidEnabled and db[rule.void]
-		entry.vfClip:SetShown(void and true or false)
-		entry.vfClip:SetParent(db.glowVoidNeedsSouls and entry.soulClip or entry.holder)
+		entry.void = (db.glowVoidEnabled and db[rule.void]) and true or false
+		local parent = db.glowVoidNeedsSouls and entry.soulClip or entry.holder
+		if entry.vfParent ~= parent and pcall(entry.vfClip.SetParent, entry.vfClip, parent) then
+			entry.vfPreview:SetParent(parent)
+			entry.vfParent = parent
+		end
 		entry.vfClip:SetFrameLevel(entry.soulClip:GetFrameLevel() + 4)
-		if void and previewing then
-			entry.vfClip:ClearAllPoints()
-			entry.vfClip:SetPoint("TOPLEFT", entry.gate, "TOPLEFT")
-			entry.vfClip:SetPoint("BOTTOMRIGHT", entry.gate, "BOTTOMRIGHT")
-			entry.previewOpen = true
-		elseif void then
-			if not entry.vf or entry.vf.at ~= db.glowVoidAt then
-				BuildVoidSlot(entry, db.glowVoidAt) -- closes the clip; the slot's text reopens it once Voidfall is seen
-			elseif entry.previewOpen then
-				if entry.vf.text then
-					AnchorVoidClip(entry, entry.vf.text)
-				else
-					CloseVoidClip(entry)
-				end
-			end
-			entry.previewOpen = nil
+		entry.vfPreview:SetFrameLevel(entry.soulClip:GetFrameLevel() + 4)
+		-- A container is only made out of combat; it closes the clip, and the slot's text opens it once Voidfall is seen.
+		if entry.void and not InCombatLockdown() and (not entry.vf or entry.vf.at ~= db.glowVoidAt) then
+			BuildVoidSlot(entry, db.glowVoidAt)
 		end
 	end
 end
@@ -1041,33 +1101,29 @@ local function FeedSoulGlows()
 	local previewing = ns.IsPreview()
 	local souls = ReadSouls()
 	for _, entry in pairs(glowEntries) do
-		if entry.rule and entry.holder:IsShown() then
+		if entry.rule then
 			local _, at = entry.gate:GetMinMaxValues()
 			entry.gate:SetValue(previewing and at or souls)
-			if previewing then
-				entry.vfClip:SetAlpha(1)
-			elseif entry.vf and entry.vf.button then
-				local ok, shown = pcall(entry.vf.button.IsShown, entry.vf.button)
-				if not (ok and pcall(entry.vfClip.SetAlphaFromBoolean, entry.vfClip, shown, 1, 0)) then
-					entry.vfClip:SetAlpha(1) -- no way to follow the button: the text width alone decides
-					entry.noAlpha = true
-				end
-			end
+			entry.vfClip:SetAlpha((entry.void and not previewing) and 1 or 0)
+			entry.vfPreview:SetAlpha((entry.void and previewing) and 1 or 0)
 		end
 	end
 end
 
--- Metamorphosis glow: Metamorphosis glows while Voidfall is at or below glowMetaMax stacks (0-1 by default), so it is
--- pressed before the stacks are spent. Two layers, as the stacks are hidden in combat:
---  * `noneLayer` for no Voidfall at all: its alpha is the opposite of the (hidden) shown state of the engine's Voidfall
---    button, through SetAlphaFromBoolean, and full while no Voidfall has been seen yet.
---  * `vfClip` for a few stacks, an inverse clip: the slot's stack text is empty up to glowMetaMax stacks and a long run of
---    letters above, and the clip starts where the text ends, so it covers the glow only while the text is empty. (Done
---    this way round because the game may leave the count blank at 1 stack, which then still counts as "few".) Its alpha
---    follows the button's shown state, as the text keeps its last width after the buff drops.
+-- Metamorphosis glow: Metamorphosis glows while Voidfall is at or below glowMetaMax stacks (none or 1 by default), so it is
+-- pressed before the stacks are spent. One inverse clip, `vfClip`: the slot's stack text is empty up to glowMetaMax
+-- stacks and a long run of letters above, and the clip starts where the text ends, so it covers the glow area only while
+-- the text is empty. No Voidfall is covered too: before any is seen the clip is open over the whole area, and when the
+-- buff drops the text keeps the width of its last count, which is always 1 (the ready buff is spent 3 -> 2 -> 1 -> gone,
+-- and the building buff only leaves at 2 when the ready one replaces it at 3). That is also why the limit is at least 1.
+-- Nothing asks the engine's button whether it is shown: in combat it refuses the call.
 -- Vengeance's Metamorphosis is 187827 on live buttons, 191427 is the shared (Havoc) ID some bars store; both match.
 local METAMORPHOSIS_IDS = { 187827, 191427 }
 local metaEntries = {}
+
+local function MetaMax()
+	return math.max(1, ns.db.glowMetaMax or 1)
+end
 
 local function LowFormatter(max)
 	if not (C_StringUtil and C_StringUtil.CreateNumericRuleFormatter) then
@@ -1088,13 +1144,13 @@ local function MetaEntry(button)
 	entry.holder:SetAllPoints(button)
 	entry.holder:SetFrameLevel(button:GetFrameLevel() + 12)
 	entry.gate = CreateFrame("Frame", nil, entry.holder) -- the glow area; the Voidfall slot lays its text along it
-	entry.noneLayer = CreateFrame("Frame", nil, entry.holder)
-	entry.noneLayer:SetAllPoints(entry.holder)
-	entry.noneVisual = GlowVisual(entry.noneLayer, button)
-	entry.vfClip = CreateFrame("Frame", nil, entry.holder)
+	entry.preview = CreateFrame("Frame", nil, entry.holder)
+	entry.preview:SetAllPoints(entry.holder)
+	entry.previewVisual = GlowVisual(entry.preview, button)
+	entry.vfClip, entry.aspect = AspectFrame(entry.holder)
 	entry.vfClip:SetClipsChildren(true)
 	entry.lowVisual = GlowVisual(entry.vfClip, button)
-	CloseVoidClip(entry)
+	OpenVoidClip(entry)
 	metaEntries[button] = entry
 	return entry
 end
@@ -1120,23 +1176,21 @@ local function SyncMetaGlows()
 		end
 	end
 	for button, entry in pairs(metaEntries) do
-		if not wanted[button] then
-			entry.holder:Hide()
+		if not wanted[button] and entry.on then
+			ShowHolder(entry, false)
 			entry.on = nil
 		end
 	end
+	local max = MetaMax()
 	for button in pairs(wanted) do
 		local entry = MetaEntry(button)
 		entry.on = true
-		entry.holder:Show()
-		local m = GlowMargin(button)
-		entry.gate:ClearAllPoints()
-		entry.gate:SetPoint("TOPLEFT", button, "TOPLEFT", -m, m)
-		entry.gate:SetPoint("BOTTOMRIGHT", button, "BOTTOMRIGHT", m, -m)
-		StyleVisual(entry.noneVisual, button, db.glowMetaStyle, db.glowMetaColor)
+		ShowHolder(entry, true)
+		PlaceGate(entry, button)
+		StyleVisual(entry.previewVisual, button, db.glowMetaStyle, db.glowMetaColor)
 		StyleVisual(entry.lowVisual, button, db.glowMetaStyle, db.glowMetaColor)
-		if not entry.vf or entry.vf.at ~= db.glowMetaMax then
-			BuildVoidSlot(entry, db.glowMetaMax, LowFormatter)
+		if not InCombatLockdown() and (not entry.vf or entry.vf.at ~= max) then
+			BuildVoidSlot(entry, max, LowFormatter) -- opens the clip (no Voidfall seen yet) until the slot's text exists
 		end
 	end
 end
@@ -1144,46 +1198,45 @@ end
 local function FeedMetaGlows()
 	local previewing = ns.IsPreview()
 	for _, entry in pairs(metaEntries) do
-		if entry.on and entry.holder:IsShown() then
-			local vfButton = entry.vf and entry.vf.button
-			if previewing or not vfButton then
-				entry.noneLayer:SetAlpha(1) -- no Voidfall seen yet: 0 stacks
-				entry.vfClip:SetAlpha(0)
-			else
-				local ok, shown = pcall(vfButton.IsShown, vfButton)
-				local okNone = ok and pcall(entry.noneLayer.SetAlphaFromBoolean, entry.noneLayer, shown, 0, 1)
-				local okLow = ok and pcall(entry.vfClip.SetAlphaFromBoolean, entry.vfClip, shown, 1, 0)
-				if not (okNone and okLow) then
-					entry.noAlpha = true
-					local known = ok and type(shown) == "boolean" and not (issecretvalue and issecretvalue(shown))
-					if known then
-						entry.noneLayer:SetAlpha(shown and 0 or 1)
-						entry.vfClip:SetAlpha(shown and 1 or 0)
-					else
-						entry.noneLayer:SetAlpha(0)
-						entry.vfClip:SetAlpha(1) -- the text width alone decides
-					end
-				end
-			end
+		if entry.on then
+			entry.preview:SetAlpha(previewing and 1 or 0)
+			-- Without a slot the stacks are unknown, so no glow rather than a constant one.
+			entry.vfClip:SetAlpha((not previewing and entry.vf and entry.vf.container) and 1 or 0)
 		end
 	end
+end
+
+-- "yes"/"NO" for whether a frame carries the engine's layout aspect (needed to anchor to the stack text).
+local function AspectText(entry)
+	return entry.aspect and "yes" or "NO (the clip cannot follow the stack text)"
+end
+
+-- obj:method() for the debug lines, or "refused" when the client will not answer (engine frames in combat).
+local function Ask(obj, method)
+	if not obj then
+		return nil
+	end
+	local ok, v = pcall(obj[method], obj)
+	if not ok then
+		return "refused"
+	end
+	return v -- may be secret: only Show() it, never test it
 end
 
 local function MetaGlowDebug(Show)
 	local db = ns.db
 	print(("  Metamorphosis glow: %s, up to %d Voidfall stacks, style %s"):format(db.glowMetaEnabled and "on" or "off",
-		db.glowMetaMax, tostring(db.glowMetaStyle)))
+		MetaMax(), tostring(db.glowMetaStyle)))
 	local n = 0
 	for button, entry in pairs(metaEntries) do
 		if entry.on then
 			n = n + 1
 			local vf = entry.vf
-			local shown = vf and vf.button and select(2, pcall(vf.button.IsShown, vf.button))
-			print(("    on %s%s: no-Voidfall layer alpha %s, few-stacks layer alpha %s (open width %s); Voidfall slot %s, button %s (shown %s), stack text width %s, alpha follows button %s, problem %s"):format(
-				button:GetName() or "?", button:IsVisible() and "" or " (hidden)", Show(entry.noneLayer:GetAlpha()),
-				Show(entry.vfClip:GetAlpha()), Show(entry.vfClip:GetWidth()), vf and vf.container and "built" or "none",
-				tostring(vf and vf.button ~= nil or false), Show(shown), Show(vf and vf.text and vf.text:GetStringWidth()),
-				tostring(not entry.noAlpha), tostring(vf and vf.note)))
+			print(("    on %s%s: glow alpha %s, open width %s (0 = closed: Voidfall above the limit); Voidfall slot %s, Voidfall seen %s, clip on its text %s, stack text width %s; aspect %s; problem %s%s"):format(
+				button:GetName() or "?", button:IsVisible() and "" or " (hidden)", Show(entry.vfClip:GetAlpha()),
+				Show(Ask(entry.vfClip, "GetWidth")), vf and vf.container and "built" or "none", tostring(vf and vf.button ~= nil or false),
+				tostring(vf and vf.anchored or false), Show(Ask(vf and vf.text, "GetStringWidth")), AspectText(entry),
+				tostring(vf and vf.note), entry.gateNote and ("; glow area: " .. entry.gateNote) or ""))
 		end
 	end
 	if n == 0 then
@@ -1210,11 +1263,12 @@ local function SoulGlowDebug(Show)
 			n = n + 1
 			local fill = entry.gate:GetStatusBarTexture()
 			local vf = entry.vf
-			print(("    %s on %s%s: gate %s (fill %s of %s); Voidfall slot %s, button %s, text %s, alpha follows button %s, problem %s"):format(
+			print(("    %s on %s%s: gate %s (fill %s of %s); Voidfall glow %s, slot %s, Voidfall seen %s, clip on its text %s, open width %s; aspect %s; problem %s%s"):format(
 				entry.rule.name, button:GetName() or "?", button:IsVisible() and "" or " (hidden)", Show(entry.gate:GetValue()),
-				Show(fill and fill:GetWidth()), Show(entry.gate:GetWidth()), vf and vf.container and "built" or "none",
-				tostring(vf and vf.button ~= nil or false), tostring(vf and vf.text ~= nil or false), tostring(not entry.noAlpha),
-				tostring(vf and vf.note)))
+				Show(Ask(fill, "GetWidth")), Show(Ask(entry.gate, "GetWidth")), entry.void and "on" or "off",
+				vf and vf.container and "built" or "none", tostring(vf and vf.button ~= nil or false),
+				tostring(vf and vf.anchored or false), Show(Ask(entry.vfClip, "GetWidth")), AspectText(entry),
+				tostring(vf and vf.note), entry.gateNote and ("; glow area: " .. entry.gateNote) or ""))
 		end
 	end
 	if n == 0 then

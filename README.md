@@ -209,9 +209,16 @@ none of them is read by Lua:
   Soul Cleave, and by default only together with the fragments. Works on the bars the Glow page supports (default bars,
   ButtonForge, Bartender4/ElvUI). In combat Lua never sees either number: the fragment glow sits in a clipping frame sized
   by the fill of an invisible status bar fed the count, and the Voidfall glow in a clipping frame sized by the width of an
-  invisible engine aura text that is empty below the ready stacks; its alpha follows the engine's Voidfall button through
-  `SetAlphaFromBoolean`, so it goes away when Voidfall drops.
-- **Metamorphosis glow**: Metamorphosis glows while Voidfall is at 0-1 stacks (the stacks, style and colour are yours to choose). The few-stacks part is an inverse clip: open while the engine stack text is empty, which also covers a count the game leaves blank at 1 stack.
+  invisible engine aura text that is empty below the ready stacks. When Voidfall drops the text keeps its last count,
+  which is always 1 (the ready buff is spent 3 -> 2 -> 1 -> gone), so the glow goes away with it.
+- **Metamorphosis glow**: Metamorphosis glows while you have no Voidfall or at most 1 stack (the stacks, from 1 to 5, the
+  style and the colour are yours to choose). It is an inverse clip: open while the engine stack text is empty, which is
+  the case at low stacks, before any Voidfall has been seen, and after Voidfall drops (its last count is 1).
+- Engine rules these glows follow (12.1): an aura container stamps a layout aspect on its content, so the clips that
+  follow its stack text are created with Blizzard's `DisableUntrustedLayoutScriptsTemplate` (a plain frame's anchor was
+  refused: "Anchoring disallowed as dependent object would inherit forbidden aspects: UntrustedLayoutScriptExecution");
+  in combat the engine's button refuses addon calls (its shown state included), so nothing reads it, and the frames the
+  engine content hangs from are placed and shown out of combat only (holders go by alpha in combat).
 - **Glow look**: one page for the size, brightness and thick-border width of every Vengeance glow; styles are Blizzard proc, pulsing border, thick border, or proc + thick border.
 - A part that keeps failing now prints its error once in chat and stops, instead of flooding the game's "large number of errors" warning; `/mtr vengeancedebug` lists the errors.
 - `/mtr vengeancedebug` shows the spec, what each display reads, whether the Voidfall engine display was built, and which of

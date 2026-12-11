@@ -1262,9 +1262,9 @@ end
 
 local function BuildMetaGlowPage()
 	local page = Page("metaglow", "Metamorphosis glow",
-		"Metamorphosis glows on your action bars while Voidfall is at or below the stacks you choose (0-1 by default), so you press it before the stacks are spent. The game itself decides, so it works in combat.")
+		"Metamorphosis glows on your action bars while you have no Voidfall or at most the stacks you choose (1 by default), so you press it before the stacks are spent. The game itself decides, so it works in combat.")
 	local c = FeaturePanel(page, "glowMetaEnabled", "Glow Metamorphosis at low Voidfall", 170)
-	BoundSlider(c, "glowMetaMax", "Up to (Voidfall stacks)", 0, 0, 0, 5)
+	BoundSlider(c, "glowMetaMax", "Up to (Voidfall stacks)", 0, 0, 1, 5)
 	GlowStyleDropdown(c, "glowMetaStyle", 0, -54)
 	widgets.glowMetaColor = ColorSwatch(c, 200, -54, function()
 		return ns.db.glowMetaColor
