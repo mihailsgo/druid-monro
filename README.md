@@ -199,8 +199,10 @@ none of them is read by Lua:
   "Dim icon at 0 stacks" off.)
 - **Voidfall** (Annihilator hero talent): an engine aura container, as for Bone Shield, draws the buff's icon and stack count
   in or out of combat. The stack number turns gold from **Ready at** stacks (default 3, meteors ready), a comparison the
-  engine makes through a number formatter. A dim icon sits underneath while you have no Voidfall. The slot matches spell IDs
-  1256301, 1256302 and 1256322 (MiniAuras lists all three as "Voidfall"); which one is the stacking buff is not confirmed yet.
+  engine makes through a number formatter. A dim icon sits underneath while you have no Voidfall. Voidfall is three buffs
+  (combat log, 12.1.7): 1256301 holds the stacks you build (1-2), 1256302 replaces it at 3 ("ready", spent by Spirit Bomb /
+  Soul Cleave), and 1256322 counts the meteors falling for about five seconds after. The icon and the glows watch only the
+  first two; the meteor buff would otherwise read as 1-3 stacks right after you spend them.
 - **Fragment glows** (own sidebar entry): **Spirit Bomb** glows on your action bars from 5 Soul Fragments and **Soul
   Cleave** from 3 (each: on/off, count, Blizzard proc or pulsing border, colour). A separate **Voidfall** glow (own style
   and colour, purple proc by default) shows on top while Voidfall is at 3 stacks - on Spirit Bomb by default, optionally on
@@ -209,7 +211,7 @@ none of them is read by Lua:
   by the fill of an invisible status bar fed the count, and the Voidfall glow in a clipping frame sized by the width of an
   invisible engine aura text that is empty below the ready stacks; its alpha follows the engine's Voidfall button through
   `SetAlphaFromBoolean`, so it goes away when Voidfall drops.
-- **Metamorphosis glow**: Metamorphosis glows while Voidfall is at 0-1 stacks (the stacks, style and colour are yours to choose).
+- **Metamorphosis glow**: Metamorphosis glows while Voidfall is at 0-1 stacks (the stacks, style and colour are yours to choose). The few-stacks part is an inverse clip: open while the engine stack text is empty, which also covers a count the game leaves blank at 1 stack.
 - **Glow look**: one page for the size, brightness and thick-border width of every Vengeance glow; styles are Blizzard proc, pulsing border, thick border, or proc + thick border.
 - A part that keeps failing now prints its error once in chat and stops, instead of flooding the game's "large number of errors" warning; `/mtr vengeancedebug` lists the errors.
 - `/mtr vengeancedebug` shows the spec, what each display reads, whether the Voidfall engine display was built, and which of

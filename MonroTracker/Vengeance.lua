@@ -17,7 +17,12 @@ local ADDON_NAME, ns = ...
 local FURY = Enum.PowerType.Fury or 17
 local SOUL_CLEAVE = 228477
 local VENGEANCE_SPEC = 581
-local VOIDFALL_IDS = { 1256301, 1256302, 1256322 }
+-- Voidfall is three buffs (combat log, 12.1.7): 1256301 holds the stacks you build (1-2); at 3 it is replaced by 1256302,
+-- "ready", which Spirit Bomb / Soul Cleave spend (3 -> 2 -> 1 -> gone within half a second); 1256322 then counts the meteors
+-- in flight (1-3) for about five seconds. Only the first two are the stacks: the meteor buff read as stacks would show
+-- 1-3 right after spending, so it is left out of every display.
+local VOIDFALL_IDS = { 1256301, 1256302 }
+local VOIDFALL_DEBUG_IDS = { { 1256301, "building, 1-2 stacks" }, { 1256302, "ready, 3 stacks" }, { 1256322, "meteors falling (not stacks)" } }
 local DEFAULT_FURY_MAX = 100
 local MAX_PIPS = 6
 local POLL = 0.1 -- seconds between soul fragment reads
@@ -857,6 +862,22 @@ local function VoidFormatter(at)
 	return ok and f or nil
 end
 
+local FAR = 20000 -- far right end of an inverse clip, well past any stack text
+
+-- Lays `vfClip` against the slot's stack text. Normal: from the glow area's top left to the text's end, so it is open
+-- while the text is non-empty. Inverse (`entry.inverse`, the Metamorphosis glow): from the text's end to far right, so it
+-- covers the glow area only while the text is empty.
+local function AnchorVoidClip(entry, text)
+	entry.vfClip:ClearAllPoints()
+	if entry.inverse then
+		entry.vfClip:SetPoint("BOTTOMLEFT", text, "BOTTOMRIGHT")
+		entry.vfClip:SetPoint("TOPRIGHT", entry.gate, "TOPLEFT", FAR, 0)
+	else
+		entry.vfClip:SetPoint("TOPLEFT", entry.gate, "TOPLEFT")
+		entry.vfClip:SetPoint("BOTTOMRIGHT", text, "BOTTOMRIGHT")
+	end
+end
+
 -- The engine slot that measures Voidfall for one button; rebuilt when the ready stacks change.
 local function BuildVoidSlot(entry, at, makeFormatter)
 	if entry.vf and entry.vf.container then
@@ -898,9 +919,7 @@ local function BuildVoidSlot(entry, at, makeFormatter)
 					text:SetPoint("BOTTOMLEFT", entry.gate, "BOTTOMLEFT")
 					button:SetApplicationCount(text, { formatter = formatter })
 					vf.text = text
-					entry.vfClip:ClearAllPoints()
-					entry.vfClip:SetPoint("TOPLEFT", entry.gate, "TOPLEFT")
-					entry.vfClip:SetPoint("BOTTOMRIGHT", text, "BOTTOMRIGHT")
+					AnchorVoidClip(entry, text)
 				end)
 				if not okInit then
 					vf.note = tostring(errInit)
@@ -1007,9 +1026,7 @@ local function SyncSoulGlows()
 				BuildVoidSlot(entry, db.glowVoidAt) -- closes the clip; the slot's text reopens it once Voidfall is seen
 			elseif entry.previewOpen then
 				if entry.vf.text then
-					entry.vfClip:ClearAllPoints()
-					entry.vfClip:SetPoint("TOPLEFT", entry.gate, "TOPLEFT")
-					entry.vfClip:SetPoint("BOTTOMRIGHT", entry.vf.text, "BOTTOMRIGHT")
+					AnchorVoidClip(entry, entry.vf.text)
 				else
 					CloseVoidClip(entry)
 				end
@@ -1044,10 +1061,12 @@ end
 -- pressed before the stacks are spent. Two layers, as the stacks are hidden in combat:
 --  * `noneLayer` for no Voidfall at all: its alpha is the opposite of the (hidden) shown state of the engine's Voidfall
 --    button, through SetAlphaFromBoolean, and full while no Voidfall has been seen yet.
---  * `vfClip` for a few stacks: the slot's stack text prints a long run of letters up to glowMetaMax stacks and nothing
---    above, and the clip reaches to its end; its alpha follows the button's shown state, as the text keeps its last width
---    after the buff drops.
-local METAMORPHOSIS = 187827
+--  * `vfClip` for a few stacks, an inverse clip: the slot's stack text is empty up to glowMetaMax stacks and a long run of
+--    letters above, and the clip starts where the text ends, so it covers the glow only while the text is empty. (Done
+--    this way round because the game may leave the count blank at 1 stack, which then still counts as "few".) Its alpha
+--    follows the button's shown state, as the text keeps its last width after the buff drops.
+-- Vengeance's Metamorphosis is 187827 on live buttons, 191427 is the shared (Havoc) ID some bars store; both match.
+local METAMORPHOSIS_IDS = { 187827, 191427 }
 local metaEntries = {}
 
 local function LowFormatter(max)
@@ -1055,7 +1074,7 @@ local function LowFormatter(max)
 		return nil
 	end
 	local f = C_StringUtil.CreateNumericRuleFormatter()
-	local ok = pcall(f.SetBreakpoints, f, { { threshold = 0, format = VOID_WIDE }, { threshold = max + 1, format = "" } })
+	local ok = pcall(f.SetBreakpoints, f, { { threshold = 0, format = "" }, { threshold = max + 1, format = VOID_WIDE } })
 	return ok and f or nil
 end
 
@@ -1064,7 +1083,7 @@ local function MetaEntry(button)
 	if entry then
 		return entry
 	end
-	entry = {}
+	entry = { inverse = true }
 	entry.holder = CreateFrame("Frame", nil, button)
 	entry.holder:SetAllPoints(button)
 	entry.holder:SetFrameLevel(button:GetFrameLevel() + 12)
@@ -1084,14 +1103,17 @@ local function SyncMetaGlows()
 	local db = ns.db
 	local wanted = {}
 	if db.glowMetaEnabled and (IsVengeance() or ns.IsPreview()) and ns.ButtonsHoldingSpell then
-		local ids, names = { [METAMORPHOSIS] = true }, {}
-		local override = C_Spell.GetOverrideSpell and C_Spell.GetOverrideSpell(METAMORPHOSIS)
-		if override and not (issecretvalue and issecretvalue(override)) then
-			ids[override] = true
-		end
-		local name = C_Spell.GetSpellName(METAMORPHOSIS)
-		if name and not (issecretvalue and issecretvalue(name)) then
-			names[name] = true
+		local ids, names = {}, {}
+		for _, id in ipairs(METAMORPHOSIS_IDS) do
+			ids[id] = true
+			local override = C_Spell.GetOverrideSpell and C_Spell.GetOverrideSpell(id)
+			if override and not (issecretvalue and issecretvalue(override)) then
+				ids[override] = true
+			end
+			local name = C_Spell.GetSpellName(id)
+			if name and not (issecretvalue and issecretvalue(name)) then
+				names[name] = true
+			end
 		end
 		for _, button in ipairs(ns.ButtonsHoldingSpell(ids, names)) do
 			wanted[button] = true
@@ -1156,10 +1178,12 @@ local function MetaGlowDebug(Show)
 		if entry.on then
 			n = n + 1
 			local vf = entry.vf
-			print(("    on %s%s: none layer alpha %s, few-stacks layer alpha %s; Voidfall slot %s, button %s, text %s, alpha follows button %s, problem %s"):format(
+			local shown = vf and vf.button and select(2, pcall(vf.button.IsShown, vf.button))
+			print(("    on %s%s: no-Voidfall layer alpha %s, few-stacks layer alpha %s (open width %s); Voidfall slot %s, button %s (shown %s), stack text width %s, alpha follows button %s, problem %s"):format(
 				button:GetName() or "?", button:IsVisible() and "" or " (hidden)", Show(entry.noneLayer:GetAlpha()),
-				Show(entry.vfClip:GetAlpha()), vf and vf.container and "built" or "none", tostring(vf and vf.button ~= nil or false),
-				tostring(vf and vf.text ~= nil or false), tostring(not entry.noAlpha), tostring(vf and vf.note)))
+				Show(entry.vfClip:GetAlpha()), Show(entry.vfClip:GetWidth()), vf and vf.container and "built" or "none",
+				tostring(vf and vf.button ~= nil or false), Show(shown), Show(vf and vf.text and vf.text:GetStringWidth()),
+				tostring(not entry.noAlpha), tostring(vf and vf.note)))
 		end
 	end
 	if n == 0 then
@@ -1255,7 +1279,8 @@ function ns.VengeanceDebug()
 	print(("  Voidfall icon: %s, shown %s; engine display %s (%s); button %s; problem: %s"):format(db.vfEnabled and "on" or "off",
 		tostring(vfFrame:IsShown()), vfActive and "live" or "NOT built", vfActive and vfActive.signature or "-",
 		tostring(vfActive and vfActive.button ~= nil or false), tostring((vfActive and vfActive.note) or vfError)))
-	for _, id in ipairs(VOIDFALL_IDS) do
+	for _, pair in ipairs(VOIDFALL_DEBUG_IDS) do
+		local id, what = pair[1], pair[2]
 		local ok, aura = pcall(C_UnitAuras.GetPlayerAuraBySpellID, id)
 		local state
 		if not ok then
@@ -1266,7 +1291,7 @@ function ns.VengeanceDebug()
 			state = "ON YOU, stacks " .. Show(aura.applications)
 		end
 		local name = C_Spell.GetSpellName and C_Spell.GetSpellName(id)
-		print(("    %d %s: %s"):format(id, tostring(name), state))
+		print(("    %d %s (%s): %s"):format(id, tostring(name), what, state))
 	end
 	SoulGlowDebug(Show)
 	MetaGlowDebug(Show)
