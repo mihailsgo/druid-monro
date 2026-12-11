@@ -1111,6 +1111,128 @@ local function BuildRunicPowerPage()
 	end)
 end
 
+-- Vengeance Demon Hunter pages ------------------------------------------------
+
+-- Small builders for the three Vengeance pages, which all bind straight to one saved setting each.
+local function BoundCheckbox(c, key, label, x, y)
+	widgets[key] = Checkbox(c, label, x, y, function()
+		return ns.db[key]
+	end, function(v)
+		ns.db[key] = v
+	end)
+end
+
+local function BoundSlider(c, key, label, x, y, minV, maxV)
+	widgets[key] = Slider(c, label, x, y, minV, maxV, 1, function()
+		return ns.db[key]
+	end, function(v)
+		ns.db[key] = v
+	end)
+end
+
+local function BoundColor(c, key, label, x, y)
+	Label(c, label, x, y)
+	widgets[key] = ColorSwatch(c, x, y - 20, function()
+		return ns.db[key]
+	end)
+end
+
+local function FeaturePanel(page, key, title, height)
+	local p = Panel(page, title, function()
+		return ns.db[key]
+	end, function(v)
+		ns.db[key] = v
+	end)
+	p:SetPoint("TOPLEFT", 0, PAGE_TOP)
+	p:SetPoint("TOPRIGHT", 0, PAGE_TOP)
+	p:SetHeight(height)
+	widgets[key] = p.toggle
+	return p.content
+end
+
+local function BuildFuryPage()
+	local page = Page("fury", "Fury bar",
+		"Your Fury as a bar (Vengeance Demon Hunter). Optionally a split line at a Fury value you choose, with a glow once Fury reaches it.")
+	local c = FeaturePanel(page, "furyEnabled", "Show the Fury bar", 400)
+	local COL2 = 215
+	BoundCheckbox(c, "furyShowText", "Show the Fury number", 0, 0)
+	BoundCheckbox(c, "furyCombatOnly", "Only show in combat", COL2, 0)
+	BoundCheckbox(c, "furyGlow", "Glow at the split line", 0, -30)
+	BoundSlider(c, "furyWidth", "Width", 0, -70, 50, 600)
+	BoundSlider(c, "furyHeight", "Height", 0, -120, 8, 100)
+	BoundSlider(c, "furySplit", "Split line at (Fury, 0 = none)", 0, -170, 0, 120)
+	BoundColor(c, "furyColor", "Color", 0, -222)
+end
+
+ns.SOUL_STYLES = {
+	{ key = "bar", name = "Bar, one pip per fragment" },
+	{ key = "icon", name = "Icon with stack count" },
+}
+
+local function BuildSoulFragmentsPage()
+	local page = Page("souls", "Soul Fragments",
+		"Your Soul Fragments (Vengeance Demon Hunter) as a bar with one pip per fragment, or as the Soul Fragments icon with the count in its corner like a buff. Read from Soul Cleave's count, so it works in combat.")
+	local c = FeaturePanel(page, "sfEnabled", "Show the Soul Fragments", 525)
+	local COL2 = 215
+	local barOpts, iconOpts
+
+	Label(c, "Style", 0, 0)
+	widgets.sfStyle = Dropdown(c, 0, -18, 220, function()
+		return ns.SOUL_STYLES
+	end, function(item)
+		return ns.db.sfStyle == item.key
+	end, function(item)
+		ns.db.sfStyle = item.key
+		ns.RefreshConfig() -- swaps the style's own options
+	end)
+	BoundCheckbox(c, "sfHideEmpty", "Hide when you have none", 0, -52)
+	BoundCheckbox(c, "sfCombatOnly", "Only show in combat", COL2, -52)
+	BoundCheckbox(c, "sfGlow", "Glow at the chosen count", 0, -80)
+	BoundSlider(c, "sfGlowAt", "Glow at (fragments)", 0, -114, 1, 6)
+
+	-- Options of one style only; the other style's are hidden (the settings area is too narrow for both side by side).
+	barOpts = CreateFrame("Frame", nil, c)
+	barOpts:SetPoint("TOPLEFT", 0, -170)
+	barOpts:SetPoint("BOTTOMRIGHT")
+	iconOpts = CreateFrame("Frame", nil, c)
+	iconOpts:SetPoint("TOPLEFT", 0, -170)
+	iconOpts:SetPoint("BOTTOMRIGHT")
+	widgets.sfStyleOptions = {
+		Refresh = function()
+			local icon = ns.db.sfStyle == "icon"
+			barOpts:SetShown(not icon)
+			iconOpts:SetShown(icon)
+		end,
+	}
+
+	BoundCheckbox(barOpts, "sfShowNumber", "Number next to the bar", 0, 0)
+	BoundCheckbox(barOpts, "sfFullHighlight", "Recolor when all are full", COL2, 0)
+	BoundSlider(barOpts, "sfPips", "Pips (most fragments you can hold)", 0, -40, 3, 6)
+	BoundSlider(barOpts, "sfWidth", "Bar width", 0, -90, 50, 600)
+	BoundSlider(barOpts, "sfHeight", "Bar height", 0, -140, 6, 60)
+	BoundSlider(barOpts, "sfGap", "Space between pips", 0, -190, 0, 20)
+	BoundSlider(barOpts, "sfFontSize", "Number size", 0, -240, 10, 72)
+	BoundColor(barOpts, "sfColor", "Color", 300, -40)
+	BoundColor(barOpts, "sfFullColor", "Color when full", 300, -100)
+
+	BoundCheckbox(iconOpts, "sfIconShowEmpty", "Dim icon when you have none", 0, 0)
+	BoundSlider(iconOpts, "sfIconSize", "Icon size", 0, -40, 20, 128)
+	BoundSlider(iconOpts, "sfIconFontSize", "Stack number size", 0, -90, 10, 72)
+end
+
+local function BuildVoidfallPage()
+	local page = Page("voidfall", "Voidfall",
+		"The Voidfall buff (Annihilator) with its stacks, drawn by the game so it works in combat. The number turns gold from the stacks you choose (3 = meteors ready).")
+	local c = FeaturePanel(page, "vfEnabled", "Show Voidfall stacks", 330)
+	local COL2 = 215
+	BoundCheckbox(c, "vfShowEmpty", "Dim icon at 0 stacks", 0, 0)
+	BoundCheckbox(c, "vfCombatOnly", "Only show in combat", COL2, 0)
+	BoundCheckbox(c, "vfReadyColor", "Gold number when ready", 0, -30)
+	BoundSlider(c, "vfSize", "Icon size", 0, -70, 20, 128)
+	BoundSlider(c, "vfFontSize", "Stack number size", 0, -120, 10, 72)
+	BoundSlider(c, "vfReadyAt", "Ready at (stacks)", 0, -170, 1, 6)
+end
+
 -- Bone Shield page (Death Knight) ----------------------------------------------
 
 local function BuildBoneShieldPage()
@@ -1755,6 +1877,14 @@ end
 
 -- Main panel -----------------------------------------------------------------
 
+-- Builds one settings page; an error in it is reported in chat instead of leaving the whole window unregistered.
+local function SafeBuild(build, name)
+	local ok, err = pcall(build)
+	if not ok then
+		ns.Print(("settings page %s failed to build: %s"):format(name, tostring(err)))
+	end
+end
+
 local function BuildMainPanel()
 	panel = CreateFrame("Frame")
 	panel.name = "MonroTracker"
@@ -1814,6 +1944,17 @@ local function BuildMainPanel()
 			return ns.db.bsEnabled
 		end)
 	end
+	if ns.IsDemonHunter() then
+		Nav("fury", "Fury bar", function()
+			return ns.db.furyEnabled
+		end)
+		Nav("souls", "Soul Fragments", function()
+			return ns.db.sfEnabled
+		end)
+		Nav("voidfall", "Voidfall", function()
+			return ns.db.vfEnabled
+		end)
+	end
 	Nav("extdef", "External defensives", function()
 		return ns.db.edEnabled
 	end)
@@ -1848,28 +1989,33 @@ local function BuildMainPanel()
 	content:SetPoint("TOPLEFT", nav, "TOPRIGHT", 24, 0)
 	content:SetPoint("BOTTOMRIGHT", -16, 16)
 
-	BuildGeneralPage()
+	SafeBuild(BuildGeneralPage, "BuildGeneralPage")
 	if druid then
-		BuildBearPage()
-		BuildIndicatorPage()
+		SafeBuild(BuildBearPage, "BuildBearPage")
+		SafeBuild(BuildIndicatorPage, "BuildIndicatorPage")
 	end
-	BuildTrackerPage()
-	BuildGlowPage()
+	SafeBuild(BuildTrackerPage, "BuildTrackerPage")
+	SafeBuild(BuildGlowPage, "BuildGlowPage")
 	if druid then
-		BuildRagePage()
-		BuildComboPointsPage()
-		BuildEnergyPage()
+		SafeBuild(BuildRagePage, "BuildRagePage")
+		SafeBuild(BuildComboPointsPage, "BuildComboPointsPage")
+		SafeBuild(BuildEnergyPage, "BuildEnergyPage")
 	end
 	if ns.IsDeathKnight() then
-		BuildRunicPowerPage()
-		BuildBoneShieldPage()
+		SafeBuild(BuildRunicPowerPage, "BuildRunicPowerPage")
+		SafeBuild(BuildBoneShieldPage, "BuildBoneShieldPage")
 	end
-	BuildExtDefPage()
-	BuildAbsorbPage()
-	BuildRemindersPage()
+	if ns.IsDemonHunter() then
+		SafeBuild(BuildFuryPage, "BuildFuryPage")
+		SafeBuild(BuildSoulFragmentsPage, "BuildSoulFragmentsPage")
+		SafeBuild(BuildVoidfallPage, "BuildVoidfallPage")
+	end
+	SafeBuild(BuildExtDefPage, "BuildExtDefPage")
+	SafeBuild(BuildAbsorbPage, "BuildAbsorbPage")
+	SafeBuild(BuildRemindersPage, "BuildRemindersPage")
 	if druid then
-		BuildEnragePage()
-		BuildDispelPage()
+		SafeBuild(BuildEnragePage, "BuildEnragePage")
+		SafeBuild(BuildDispelPage, "BuildDispelPage")
 	end
 	SelectPage(currentPage)
 
@@ -1906,11 +2052,16 @@ end
 function ns.OpenConfig()
 	if Settings and Settings.OpenToCategory and category then
 		Settings.OpenToCategory(category:GetID())
+	else
+		ns.Print("the settings window was not created (see the error printed at login)")
 	end
 end
 
 function ns.InitConfig()
-	BuildMainPanel()
+	local ok, err = pcall(BuildMainPanel)
+	if not ok then
+		ns.Print("settings window failed to build: " .. tostring(err))
+	end
 	category = Settings.RegisterCanvasLayoutCategory(panel, panel.name)
 	Settings.RegisterAddOnCategory(category)
 end

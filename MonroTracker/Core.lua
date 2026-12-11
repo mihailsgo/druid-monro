@@ -95,6 +95,49 @@ ns.defaults = {
 	bsX = 0,
 	bsY = -170,
 
+	-- Vengeance Demon Hunter only (Vengeance.lua)
+	furyEnabled = true, -- Fury bar
+	furyWidth = 200,
+	furyHeight = 20,
+	furyColor = { r = 0.79, g = 0.26, b = 0.99 },
+	furyShowText = true,
+	furySplit = 0, -- Fury value where a split line sits (the bar glows from there with furyGlow); 0 = no line
+	furyGlow = true,
+	furyCombatOnly = false,
+	furyX = 0,
+	furyY = -100,
+
+	sfEnabled = true, -- Soul Fragments display
+	sfStyle = "bar", -- bar: one pip per fragment | icon: the Soul Fragments icon with the count in its corner, like a buff
+	sfHideEmpty = false, -- show nothing at all while you have no fragments (either style)
+	sfIconSize = 48,
+	sfIconFontSize = 20, -- the icon's count
+	sfIconShowEmpty = true, -- icon style: a dim icon while you have no fragments (unless sfHideEmpty)
+	sfPips = 6, -- pips drawn (the most fragments you can hold)
+	sfWidth = 200,
+	sfHeight = 14,
+	sfGap = 3,
+	sfColor = { r = 0.55, g = 0.3, b = 1 },
+	sfFullHighlight = true, -- recolor every pip while all of them are full
+	sfFullColor = { r = 1, g = 0.3, b = 0.9 },
+	sfGlow = true, -- pulsing border from sfGlowAt fragments
+	sfGlowAt = 4,
+	sfShowNumber = false, -- the count as a number right of the pips
+	sfFontSize = 20,
+	sfCombatOnly = false,
+	sfX = 0,
+	sfY = -124,
+
+	vfEnabled = true, -- Voidfall (Annihilator) icon with its stacks, drawn by the engine so it works in combat
+	vfSize = 44,
+	vfFontSize = 24,
+	vfReadyAt = 3, -- the stack number turns gold from this many stacks (0 = never)
+	vfReadyColor = true,
+	vfShowEmpty = true, -- a dim icon while you have no Voidfall
+	vfCombatOnly = false,
+	vfX = -134,
+	vfY = -110,
+
 	edEnabled = true, -- row of the external defensives other players put on you, drawn by the engine so it works in combat
 	edSize = 48,
 	edMax = 4, -- icons shown at once (1 to 8)
@@ -225,6 +268,7 @@ function ns.PrintHelp()
 	print("  /mtr extdefdebug - show whether the external defensives display is built and what is switched on")
 	print("  /mtr rpdebug - show what the client reports for the runic power bar and its glow")
 	print("  /mtr cpdebug - show what the client reports for the combo point bar")
+	print("  /mtr vengeancedebug - show what the Fury, Soul Fragments and Voidfall displays read (and which Voidfall IDs are on you)")
 	print("  /mtr energydebug - show what the client reports for the energy bar and where its split line is")
 	print("  /mtr enragelog [clear|on|off] - the enrage panel notes what the client returns in combat; saved on /reload")
 end
@@ -277,6 +321,8 @@ SlashCmdList["MONROTRACKER"] = function(msg)
 		ns.RunicPowerDebug()
 	elseif cmd == "cpdebug" then
 		ns.ComboPointsDebug()
+	elseif cmd == "vengeancedebug" or cmd == "vdhdebug" then
+		ns.VengeanceDebug()
 	elseif cmd == "energydebug" then
 		ns.EnergyDebug()
 	elseif cmd == "enragelog" or cmd:sub(1, 10) == "enragelog " then

@@ -1,8 +1,8 @@
 # MonroTracker
 
-World of Warcraft addon: ability trackers, ability glow, absorb icon, trinket reminders and class helpers (Druid, Death Knight). Copy the `MonroTracker` folder into `World of Warcraft\_retail_\Interface\AddOns\`.
+World of Warcraft addon: ability trackers, ability glow, absorb icon, trinket reminders and class helpers (Druid, Death Knight, Vengeance Demon Hunter). Copy the `MonroTracker` folder into `World of Warcraft\_retail_\Interface\AddOns\`.
 
-It also has a runic power bar and a Bone Shield tracker for Death Knights (see below). It works on other classes too: the Druid-only features (Bear Form text, Moonfire indicator, Rage panel, Enrage panel,
+It also has a runic power bar and a Bone Shield tracker for Death Knights, and Fury, Soul Fragments and Voidfall displays for Vengeance Demon Hunters (see below). It works on other classes too: the Druid-only features (Bear Form text, Moonfire indicator, Rage panel, Enrage panel,
 Heart of the Wild reminder and Apex proc) stay off and disappear from the settings window, while the class-independent ones keep
 working - **Ability trackers**, **Ability glow**, the **External defensives** row, the **Absorb shield** icon, the **trinket** voice reminder and action-bar glow, the voice
 selection and the minimap button. (The "Only while Frenzied Regeneration is active" absorb option is Druid-only too.)
@@ -182,6 +182,30 @@ is being built; the button is closed to addon code afterwards.
   for the voice: whether each engine sound is registered, whether Ossuary is talented, the state of the time clock and
   the casts it has learned.
 
+#### Vengeance Demon Hunter: Fury, Soul Fragments, Voidfall
+Demon Hunter only, shown in the sidebar as **Fury bar**, **Soul Fragments** and **Voidfall**, and drawn while you are in the
+Vengeance spec (or always while unlocked or the settings are open). All three numbers are hidden from addons in combat, so
+none of them is read by Lua:
+- **Fury bar**: a status bar fed the (hidden) Fury value, with the number on it. An optional split line at a Fury value
+  (`0` = none) with a pulsing border once Fury reaches it, done with gate status bars as on the runic power bar.
+- **Soul Fragments**: one pip per fragment (3-6 pips, default 6), filled from Soul Cleave's cast count
+  (`C_Spell.GetSpellCastCount(228477)`, the same source EllesmereUI uses), polled ten times a second. Optional recolor when
+  all pips are full, a glow from a chosen count (default 4) and the count as a number to the right of the pips. EllesmereUI
+  notes that on 12.2 status bars refuse this count; there only the number would still work.
+  **Style**: the pip bar, or **Icon with stack count**, the Soul Fragments icon with the count in its lower right corner like
+  a buff (optionally a dim icon at 0). **Hide when you have none** shows nothing at all at 0 fragments, in either style:
+  everything is drawn inside a clipping frame that reaches only as far as the fill of an invisible 0..1 status bar fed the
+  count, so the engine cuts it away at 0 without Lua comparing the hidden number. (Voidfall does the same with
+  "Dim icon at 0 stacks" off.)
+- **Voidfall** (Annihilator hero talent): an engine aura container, as for Bone Shield, draws the buff's icon and stack count
+  in or out of combat. The stack number turns gold from **Ready at** stacks (default 3, meteors ready), a comparison the
+  engine makes through a number formatter. A dim icon sits underneath while you have no Voidfall. The slot matches spell IDs
+  1256301, 1256302 and 1256322 (MiniAuras lists all three as "Voidfall"); which one is the stacking buff is not confirmed yet.
+- `/mtr vengeancedebug` shows the spec, what each display reads, whether the Voidfall engine display was built, and which of
+  the three Voidfall IDs are on you right now (readable out of combat).
+
+Untested in game.
+
 ### 6. Enrage panel
 Druid only. A small panel that appears while an enemy carries an enrage you can Soothe and lists those mobs, the one
 enraged longest first, so you know which one to cast it on.
@@ -355,5 +379,6 @@ unlock/lock, **drag** moves it around the minimap. It can be hidden from the Gen
 | `/mtr bonedebug` | show whether the Bone Shield display was built and what Lua can read of the buff |
 | `/mtr extdefdebug` | show whether the external defensives display was built and which spells are switched on |
 | `/mtr rpdebug` | show what the client reports for the runic power bar and its glow |
+| `/mtr vengeancedebug` | show what the Fury, Soul Fragments and Voidfall displays read and which Voidfall IDs are on you |
 | `/mtr energydebug` | show what the client reports for the energy bar and where its split line is |
 | `/mtr enragelog [clear\|on\|off]` | the enrage panel's combat diagnostics, saved on `/reload` |

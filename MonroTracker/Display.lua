@@ -16,6 +16,10 @@ function ns.IsDeathKnight()
 	return select(2, UnitClass("player")) == "DEATHKNIGHT"
 end
 
+function ns.IsDemonHunter()
+	return select(2, UnitClass("player")) == "DEMONHUNTER"
+end
+
 -- True while the user is positioning or styling: elements show regardless of game state.
 function ns.IsPreview()
 	return ns.unlocked or ns.configOpen
@@ -151,6 +155,13 @@ function ns.Apply()
 	if ns.ApplyBoneShield then
 		ns.ApplyBoneShield()
 	end
+	if ns.ApplyVengeance then
+		local ok, err = pcall(ns.ApplyVengeance)
+		if not ok and not ns.vengeanceErrorShown then
+			ns.vengeanceErrorShown = true
+			ns.Print("Vengeance displays error: " .. tostring(err))
+		end
+	end
 	if ns.ApplyExtDef then
 		ns.ApplyExtDef()
 	end
@@ -233,6 +244,12 @@ function ns.InitDisplay()
 	end
 	if ns.IsDeathKnight() and ns.InitBoneShield then
 		ns.InitBoneShield()
+	end
+	if ns.IsDemonHunter() and ns.InitVengeance then
+		local ok, err = pcall(ns.InitVengeance)
+		if not ok then
+			ns.Print("Vengeance displays failed to start: " .. tostring(err))
+		end
 	end
 	if ns.InitExtDef then
 		ns.InitExtDef()

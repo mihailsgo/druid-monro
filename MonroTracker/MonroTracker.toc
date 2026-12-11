@@ -1,6 +1,6 @@
 ## Interface: 120105
 ## Title: MonroTracker
-## Notes: Ability trackers, ability glow, absorb icon, trinket voice/glow and class helpers (Druid: Bear Form text, Moonfire proc, rage, Feral combo point and energy bars, enrage/Soothe panels and dispel voice callouts; Death Knight: runic power bar and Bone Shield tracker; all classes: external defensives row).
+## Notes: Ability trackers, ability glow, absorb icon, trinket voice/glow and class helpers (Druid: Bear Form text, Moonfire proc, rage, Feral combo point and energy bars, enrage/Soothe panels and dispel voice callouts; Death Knight: runic power bar and Bone Shield tracker; Vengeance Demon Hunter: Fury bar, Soul Fragments bar and Voidfall stacks; all classes: external defensives row).
 ## Author: mihailsgo
 ## Version: 0.1.0
 ## SavedVariables: MonroTrackerDB
@@ -17,6 +17,7 @@ ComboPoints.lua
 Energy.lua
 RunicPower.lua
 BoneShield.lua
+Vengeance.lua
 ExternalDefensives.lua
 Enrage.lua
 Dispel.lua
