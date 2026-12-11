@@ -6,8 +6,24 @@ local GCD_THRESHOLD = 1.5 -- cooldowns up to this long are treated as the global
 
 local frames = {}
 
+-- Trackers are kept per class (ns.db.classTrackers: class token -> list), so a Demon Hunter does not see the Druid's
+-- Wild Charge. Until 2026-12-11 they were one list shared by every character, ns.db.trackers; it stays, never edited
+-- again, as the source each class adopts its own from (AdoptShared below).
+local function ClassToken()
+	return select(2, UnitClass("player"))
+end
+
+function ns.TrackerList()
+	local all = ns.db.classTrackers
+	local class = ClassToken()
+	if not all[class] then
+		all[class] = {}
+	end
+	return all[class]
+end
+
 function ns.NewTracker()
-	local trackers = ns.db.trackers
+	local trackers = ns.TrackerList()
 	if #trackers >= ns.MAX_TRACKERS then
 		return nil
 	end
@@ -220,7 +236,7 @@ end
 -- Every ability whose cooldown the addon follows: the trackers' and the ones set to glow (AbilityGlow.lua), each once.
 local function Watched()
 	local ids, seen = {}, {}
-	for _, t in ipairs(ns.db.trackers) do
+	for _, t in ipairs(ns.TrackerList()) do
 		if t.spellID and not seen[t.spellID] then
 			seen[t.spellID] = true
 			ids[#ids + 1] = t.spellID
@@ -300,6 +316,62 @@ local function IsKnown(spellID)
 	return not checked
 end
 
+-- Only a yes from the client: whether this character has the ability, for adopting shared trackers.
+local function SurelyKnown(spellID)
+	if IsPlayerSpell and IsPlayerSpell(spellID) then
+		return true
+	end
+	if C_SpellBook and C_SpellBook.IsSpellKnownOrInSpellBook then
+		local ok, known = pcall(C_SpellBook.IsSpellKnownOrInSpellBook, spellID)
+		if ok and known == true then
+			return true
+		end
+	end
+	return false
+end
+
+local function CopyTracker(t)
+	local copy = {}
+	for k, v in pairs(t) do
+		if type(v) == "table" then
+			local inner = {}
+			for k2, v2 in pairs(v) do
+				inner[k2] = v2
+			end
+			v = inner
+		end
+		copy[k] = v
+	end
+	return copy
+end
+
+-- Copies into this class's list the trackers of the old shared list whose ability this character knows. Each one is
+-- taken once per class (ns.db.trackersAdopted[class][index]), so one removed later does not come back; one whose ability
+-- is not known yet (a talent taken later) comes over when it is. Returns true when it added any.
+local function AdoptShared()
+	local db = ns.db
+	local shared = db.trackers
+	if type(shared) ~= "table" or #shared == 0 then
+		return false
+	end
+	local class = ClassToken()
+	local done = db.trackersAdopted[class]
+	if not done then
+		done = {}
+		db.trackersAdopted[class] = done
+	end
+	local list = ns.TrackerList()
+	local added = false
+	for i, t in ipairs(shared) do
+		if not done[i] and t.spellID and #list < ns.MAX_TRACKERS and SurelyKnown(t.spellID) then
+			list[#list + 1] = CopyTracker(t)
+			done[i] = true
+			added = true
+		end
+	end
+	return added
+end
+
 -- "unknown" (not in your spellbook), "cooldown" (no charge / on cooldown) or "ready"; same belief as the trackers use.
 function ns.SpellState(spellID)
 	if not IsKnown(spellID) then
@@ -327,7 +399,7 @@ local function GetFrame(i)
 	f = CreateFrame("Frame", "MonroTrackerTracker" .. i, UIParent)
 	f:SetFrameStrata("MEDIUM")
 	ns.MakeDraggable(f, "x", "y", function()
-		return ns.db.trackers[i]
+		return ns.TrackerList()[i]
 	end)
 	f.bg = f:CreateTexture(nil, "BACKGROUND")
 	f.bg:SetAllPoints()
@@ -341,7 +413,7 @@ end
 
 -- Re-styles every tracker frame (settings changed) and refreshes visibility.
 function ns.ApplyTrackers()
-	local trackers = ns.db.trackers
+	local trackers = ns.TrackerList()
 	for i, t in ipairs(trackers) do
 		if t.spellID then
 			Poll(t.spellID)
@@ -369,7 +441,7 @@ local function UpdateTrackers()
 	for _, id in ipairs(Watched()) do
 		Poll(id)
 	end
-	for i, t in ipairs(ns.db.trackers) do
+	for i, t in ipairs(ns.TrackerList()) do
 		if frames[i] then
 			frames[i]:SetShown(ShouldShow(t))
 		end
@@ -383,7 +455,16 @@ end
 
 function ns.TrackerDebug()
 	ns.Print("tracker debug")
-	local trackers = ns.db.trackers
+	local trackers = ns.TrackerList()
+	local shared, done = ns.db.trackers or {}, ns.db.trackersAdopted[ClassToken()] or {}
+	local waiting = {}
+	for i, t in ipairs(shared) do
+		if not done[i] and t.spellID then
+			waiting[#waiting + 1] = C_Spell.GetSpellName(t.spellID) or tostring(t.spellID)
+		end
+	end
+	print(("  %d trackers for this class (%s); old shared trackers not taken over (ability not known here): %s"):format(
+		#trackers, ClassToken(), #waiting > 0 and table.concat(waiting, ", ") or "none"))
 	if #trackers == 0 then
 		print("  no trackers")
 	end
@@ -454,6 +535,12 @@ function ns.InitTrackers()
 	events:SetScript("OnEvent", function(_, event, _, _, spellID)
 		if event == "UNIT_SPELLCAST_SUCCEEDED" then
 			OnCast(spellID)
+		elseif (event == "PLAYER_ENTERING_WORLD" or event == "SPELLS_CHANGED" or event == "PLAYER_SPECIALIZATION_CHANGED")
+			and AdoptShared() then
+			ns.ApplyTrackers()
+			if ns.RefreshConfig then
+				ns.RefreshConfig()
+			end
 		end
 		UpdateTrackers()
 	end)

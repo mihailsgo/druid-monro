@@ -47,6 +47,12 @@ cooldown (e.g. "NO CHARGE", "NO KICK"). Create up to 10 independent trackers, ea
 Trackers hide automatically if you do not know the spell (wrong spec/talent). Short cooldowns (the global cooldown)
 are ignored.
 
+Each class has its own tracker list (the page shows your current class's), so a Demon Hunter does not see a Druid's Wild
+Charge. Before 2026-12-11 there was one list for every character; it is kept as it was, and each class takes over the
+trackers from it whose ability that character knows (checked as your spells load, so a talent you take later still
+brings its tracker over). Each old tracker is taken over once per class, so one you remove does not come back.
+`/mtr trackerdebug` lists the old trackers your class has not taken over.
+
 In combat the client hides cooldowns and charges from addons or reports them as ready, so a tracker does not rely on
 reading them there: a successful cast (matched by ID or by name, so form-specific versions such as Wild Charge's count)
 starts the addon's own timer - the longest cooldown seen, or the spell's base cooldown - and charge abilities count their

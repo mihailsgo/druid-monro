@@ -22,7 +22,9 @@ ns.defaults = {
 	indY = 60,
 
 	trackersEnabled = true, -- master switch; each tracker also has its own `enabled`
-	trackers = {}, -- see ns.NewTracker in Tracker.lua
+	classTrackers = {}, -- class token -> list of trackers, see ns.NewTracker in Tracker.lua
+	trackers = {}, -- the old list shared by every class (before 2026-12-11); each class takes over the ones it knows
+	trackersAdopted = {}, -- class token -> { [index in trackers] = true } for the old trackers that class took over
 
 	rageEnabled = true,
 	rageWidth = 200,

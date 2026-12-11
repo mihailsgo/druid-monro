@@ -485,7 +485,7 @@ local EMPTY = {
 }
 
 local function T()
-	return ns.db.trackers[selected] or EMPTY
+	return ns.TrackerList()[selected] or EMPTY
 end
 
 local function SpellLabel(t)
@@ -497,7 +497,7 @@ local function SpellLabel(t)
 end
 
 local function UpdateListButtons()
-	local trackers = ns.db.trackers
+	local trackers = ns.TrackerList()
 	for i = 1, ns.MAX_TRACKERS do
 		local b = listButtons[i]
 		local t = trackers[i]
@@ -516,7 +516,7 @@ local function BuildTrackerPage()
 	local page = Page(
 		"trackers",
 		"Ability trackers",
-		"Show a text while an ability has no charge or is on cooldown, e.g. \"NO CHARGE\" or \"NO KICK\"."
+		"Show a text while an ability has no charge or is on cooldown, e.g. \"NO CHARGE\" or \"NO KICK\". Each class has its own list; this one is your current class's."
 	)
 
 	-- Left: tracker list
@@ -655,9 +655,9 @@ local function BuildTrackerPage()
 	end)
 
 	local remove = ActionButton(c, "Remove this tracker", 160, function()
-		if ns.db.trackers[selected] then
-			table.remove(ns.db.trackers, selected)
-			selected = math.max(1, math.min(selected, #ns.db.trackers))
+		if ns.TrackerList()[selected] then
+			table.remove(ns.TrackerList(), selected)
+			selected = math.max(1, math.min(selected, #ns.TrackerList()))
 			ns.Apply()
 			ns.RefreshConfig()
 		end
@@ -2102,7 +2102,7 @@ function ns.RefreshConfig()
 	if not panel then
 		return
 	end
-	selected = math.max(1, math.min(selected, math.max(1, #ns.db.trackers)))
+	selected = math.max(1, math.min(selected, math.max(1, #ns.TrackerList())))
 	for key, w in pairs(widgets) do
 		-- One widget failing must not leave the rest of the window unrefreshed (blank sliders, no status dots).
 		local ok, err = pcall(w.Refresh, w)
@@ -2113,7 +2113,7 @@ function ns.RefreshConfig()
 	end
 	RefreshNav()
 	UpdateListButtons()
-	local hasTracker = ns.db.trackers[selected] ~= nil
+	local hasTracker = ns.TrackerList()[selected] ~= nil
 	editorPanel:SetShown(hasTracker)
 	emptyHint:SetShown(not hasTracker)
 	if hasTracker then
