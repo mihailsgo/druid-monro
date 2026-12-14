@@ -128,15 +128,29 @@ end
 
 -- Runs `fn` protected. A part that fails on every frame or power update would flood the game's "AddOns are experiencing a
 -- large number of errors" warning, so each part prints its first error in chat, keeps the latest in
--- MonroTrackerDB.vengeanceErrors (and /mtr vengeancedebug), and stops after MAX_FAILS errors in a row until /reload.
+-- MonroTrackerDB.vengeanceErrors (and /mtr vengeancedebug), and after MAX_FAILS errors in a row rests for PAUSE seconds,
+-- then tries again. (It used to stop until /reload: one refused call in a dungeon froze the fragment glows for the rest
+-- of the session, 2026-12-14.)
 local MAX_FAILS = 10
+local PAUSE = 10
 local guards = {}
+
+local function Remember(name, err, count)
+	if MonroTrackerDB then
+		MonroTrackerDB.vengeanceErrors = MonroTrackerDB.vengeanceErrors or {}
+		MonroTrackerDB.vengeanceErrors[name] = { err = tostring(err), count = count, when = date and date("%Y-%m-%d %H:%M:%S") }
+	end
+end
+
 local function Guard(name, fn)
-	local st = { name = name, fails = 0, total = 0 }
+	local st = { name = name, fails = 0, total = 0, pauses = 0 }
 	guards[#guards + 1] = st
 	return function(...)
-		if st.stopped then
-			return
+		if st.pausedUntil then
+			if GetTime() < st.pausedUntil then
+				return
+			end
+			st.pausedUntil = nil
 		end
 		local ok, err = pcall(fn, ...)
 		if ok then
@@ -146,16 +160,17 @@ local function Guard(name, fn)
 		st.fails = st.fails + 1
 		st.total = st.total + 1
 		st.err = tostring(err)
-		if MonroTrackerDB then
-			MonroTrackerDB.vengeanceErrors = MonroTrackerDB.vengeanceErrors or {}
-			MonroTrackerDB.vengeanceErrors[name] = { err = st.err, count = st.total, when = date and date("%Y-%m-%d %H:%M:%S") }
-		end
+		Remember(name, st.err, st.total)
 		if st.total == 1 then
 			ns.Print(("Vengeance %s failed: %s"):format(name, st.err))
 		end
 		if st.fails >= MAX_FAILS then
-			st.stopped = true
-			ns.Print(("Vengeance %s stopped after repeated errors (/reload to retry, /mtr vengeancedebug for details)"):format(name))
+			st.fails = 0
+			st.pauses = st.pauses + 1
+			st.pausedUntil = GetTime() + PAUSE
+			if st.pauses == 1 then
+				ns.Print(("Vengeance %s keeps failing, retrying every %d s (/mtr vengeancedebug for details)"):format(name, PAUSE))
+			end
 		end
 	end
 end
@@ -710,6 +725,12 @@ end
 --  * In combat the engine's button refuses every call from addon code outside its creation window (IsShown included),
 --    and the frames the engine content hangs from may not be moved, shown or hidden. So the glow area is placed once
 --    (again only out of combat), holders go by alpha in combat, and nothing reads the engine's button in combat.
+--  * A frame anchored to the engine's content takes that refusal along with it, for itself and everything under it:
+--    in dungeon combat `vfClip`:SetAlpha() and its glow's SetSize() failed with "Attempt to access forbidden object"
+--    (MonroTrackerDB.vengeanceErrors, 2026-12-14), and each failure ended the whole update, so the fragment glows of
+--    the other buttons froze. (EllesmereUI: "Once owned by the aura engine, these regions may become forbidden".) So
+--    nothing touches `vfClip` or its glow in combat: its alpha goes through `vfSwitch`, a plain frame it hangs from,
+--    and its glow is styled only out of combat, when the look changed. Ancestors and siblings stay usable.
 
 local SPIRIT_BOMB = 247454
 local GLOW_RULES = {
@@ -864,6 +885,28 @@ local function StyleVisual(f, button, style, color)
 	end
 end
 
+-- Styles a glow under `vfClip` (refused in combat once the clip follows the engine's stack text, see above): out of
+-- combat only, only when the look changed (`key` holds the last look applied, on the entry), and a refusal is noted
+-- rather than raised.
+local function StyleClipped(entry, key, visual, button, style, color)
+	if InCombatLockdown() then
+		return
+	end
+	local scale, bright, thick = GlowLook()
+	local w, h = button:GetSize()
+	local look = table.concat({ tostring(style), color.r, color.g, color.b, scale, bright, thick, w, h }, "|")
+	if entry[key] == look then
+		return
+	end
+	local ok, err = pcall(StyleVisual, visual, button, style, color)
+	if ok then
+		entry[key] = look
+		entry.styleNote = nil
+	else
+		entry.styleNote = tostring(err)
+	end
+end
+
 -- A frame that may anchor to the engine's stack text: it carries the engine's layout aspect from birth (see above). The
 -- aspect only stops the frame's own OnSizeChanged scripts, which nothing here uses. Returns the frame and whether it
 -- got the aspect (a client without the template gets a plain frame, whose anchor to the text is then refused).
@@ -965,7 +1008,11 @@ local function BuildVoidSlot(entry, at, openFrom)
 		entry.vf.container:Hide()
 	end
 	entry.vf = { at = at }
-	ResetVoidClip(entry)
+	local okReset, errReset = pcall(ResetVoidClip, entry) -- out of combat only (the callers check), so normally accepted
+	if not okReset then
+		entry.vf.note = "clip reset refused: " .. tostring(errReset)
+		return
+	end
 	local formatter = VoidFormatter(openFrom or at)
 	if not formatter then
 		entry.vf.note = "the client has no number rule formatter, or refused the rule"
@@ -1038,13 +1085,20 @@ local function GlowEntry(button)
 	entry.soulClip:SetPoint("TOPLEFT", entry.gate, "TOPLEFT")
 	entry.soulClip:SetPoint("BOTTOMRIGHT", entry.gate:GetStatusBarTexture(), "BOTTOMRIGHT")
 	entry.soulVisual = GlowVisual(entry.soulClip, button)
-	entry.vfClip, entry.aspect = AspectFrame(entry.soulClip)
+	-- The Voidfall glow's on/off switch: a plain frame between the fragment clip and `vfClip`, the one part of that
+	-- chain addon code may still touch in combat.
+	entry.vfSwitch = CreateFrame("Frame", nil, entry.soulClip)
+	entry.vfSwitch:SetAllPoints(entry.holder)
+	entry.vfSwitch:SetFrameLevel(entry.soulClip:GetFrameLevel() + 4)
+	entry.vfSwitch:SetAlpha(0)
+	entry.vfClip, entry.aspect = AspectFrame(entry.vfSwitch)
 	entry.vfClip:SetClipsChildren(true)
-	entry.vfClip:SetFrameLevel(entry.soulClip:GetFrameLevel() + 4)
 	entry.vfVisual = GlowVisual(entry.vfClip, button)
 	-- The preview's Voidfall glow, on a frame of its own so the clip never has to be moved off the stack text.
 	entry.vfPreview = CreateFrame("Frame", nil, entry.soulClip)
 	entry.vfPreview:SetAllPoints(entry.holder)
+	entry.vfPreview:SetFrameLevel(entry.soulClip:GetFrameLevel() + 4)
+	entry.vfPreview:SetAlpha(0)
 	entry.vfPreviewVisual = GlowVisual(entry.vfPreview, button)
 	entry.vfParent = entry.soulClip
 	CloseVoidClip(entry)
@@ -1092,19 +1146,24 @@ local function SyncSoulGlows()
 		ShowHolder(entry, true)
 		PlaceGate(entry, button) -- the glow area: the button plus room for the glow around it
 		local at = db[rule.at]
+		entry.at = at
 		entry.gate:SetMinMaxValues(at - 1, at)
 		StyleVisual(entry.soulVisual, button, db[rule.style], db[rule.color])
-		StyleVisual(entry.vfVisual, button, db.glowVoidStyle, db.glowVoidColor)
+		StyleClipped(entry, "vfLook", entry.vfVisual, button, db.glowVoidStyle, db.glowVoidColor)
 		StyleVisual(entry.vfPreviewVisual, button, db.glowVoidStyle, db.glowVoidColor)
 
 		entry.void = (db.glowVoidEnabled and db[rule.void]) and true or false
+		-- Moving the Voidfall glow in or out of the fragment clip moves the engine-bound `vfClip` too: out of combat only.
 		local parent = db.glowVoidNeedsSouls and entry.soulClip or entry.holder
-		if entry.vfParent ~= parent and pcall(entry.vfClip.SetParent, entry.vfClip, parent) then
+		if entry.vfParent ~= parent and not InCombatLockdown() and pcall(function()
+			local level = entry.soulClip:GetFrameLevel() + 4
+			entry.vfSwitch:SetParent(parent)
+			entry.vfSwitch:SetFrameLevel(level)
 			entry.vfPreview:SetParent(parent)
+			entry.vfPreview:SetFrameLevel(level)
+		end) then
 			entry.vfParent = parent
 		end
-		entry.vfClip:SetFrameLevel(entry.soulClip:GetFrameLevel() + 4)
-		entry.vfPreview:SetFrameLevel(entry.soulClip:GetFrameLevel() + 4)
 		-- A container is only made out of combat; it closes the clip, and the slot's text opens it once Voidfall is seen.
 		if entry.void and not InCombatLockdown() and (not entry.vf or entry.vf.at ~= db.glowVoidAt) then
 			BuildVoidSlot(entry, db.glowVoidAt)
@@ -1112,17 +1171,40 @@ local function SyncSoulGlows()
 	end
 end
 
--- Ten times a second: feed the hidden counts to the gates.
+-- Turns a Voidfall / Metamorphosis glow on or off by its switch's alpha. A refusal is noted on the entry and in
+-- MonroTrackerDB.vengeanceErrors["glow switch"] but not raised: it must not hold up the fragment gates.
+local switchFails = 0
+local function SetSwitch(entry, frame, on)
+	local ok, err = pcall(frame.SetAlpha, frame, on and 1 or 0)
+	if ok then
+		entry.switchNote = nil
+		return
+	end
+	entry.switchNote = tostring(err)
+	switchFails = switchFails + 1
+	Remember("glow switch", err, switchFails)
+	if switchFails == 1 then
+		ns.Print("Vengeance glow switch refused: " .. tostring(err))
+	end
+end
+
+-- Ten times a second: feed the hidden count to each button's gate, each on its own so one refused call cannot stop the
+-- others (the first error is raised after all of them are fed, for the Guard to note), then set the Voidfall switches.
 local function FeedSoulGlows()
 	local previewing = ns.IsPreview()
 	local souls = ReadSouls()
+	local firstErr
 	for _, entry in pairs(glowEntries) do
-		if entry.rule then
-			local _, at = entry.gate:GetMinMaxValues()
-			entry.gate:SetValue(previewing and at or souls)
-			entry.vfClip:SetAlpha((entry.void and not previewing) and 1 or 0)
-			entry.vfPreview:SetAlpha((entry.void and previewing) and 1 or 0)
+		if entry.rule and entry.at then
+			local ok, err = pcall(entry.gate.SetValue, entry.gate, previewing and entry.at or souls)
+			entry.feedNote = not ok and tostring(err) or nil
+			firstErr = firstErr or (not ok and err) or nil
+			SetSwitch(entry, entry.vfSwitch, entry.void and not previewing)
+			SetSwitch(entry, entry.vfPreview, entry.void and previewing)
 		end
+	end
+	if firstErr then
+		error(firstErr, 0)
 	end
 end
 
@@ -1154,7 +1236,10 @@ local function MetaEntry(button)
 	entry.preview = CreateFrame("Frame", nil, entry.holder)
 	entry.preview:SetAllPoints(entry.holder)
 	entry.previewVisual = GlowVisual(entry.preview, button)
-	entry.vfClip, entry.aspect = AspectFrame(entry.holder)
+	entry.vfSwitch = CreateFrame("Frame", nil, entry.holder) -- on/off for `vfClip`, which is refused in combat
+	entry.vfSwitch:SetAllPoints(entry.holder)
+	entry.vfSwitch:SetAlpha(0)
+	entry.vfClip, entry.aspect = AspectFrame(entry.vfSwitch)
 	entry.vfClip:SetClipsChildren(true)
 	entry.lowVisual = GlowVisual(entry.vfClip, button)
 	OpenVoidClip(entry)
@@ -1195,7 +1280,7 @@ local function SyncMetaGlows()
 		ShowHolder(entry, true)
 		PlaceGate(entry, button)
 		StyleVisual(entry.previewVisual, button, db.glowMetaStyle, db.glowMetaColor)
-		StyleVisual(entry.lowVisual, button, db.glowMetaStyle, db.glowMetaColor)
+		StyleClipped(entry, "lowLook", entry.lowVisual, button, db.glowMetaStyle, db.glowMetaColor)
 		if not InCombatLockdown() and (not entry.vf or entry.vf.at ~= max) then
 			BuildVoidSlot(entry, max, max + 1) -- opens the clip (no Voidfall seen yet) until the slot's text exists
 		end
@@ -1206,9 +1291,9 @@ local function FeedMetaGlows()
 	local previewing = ns.IsPreview()
 	for _, entry in pairs(metaEntries) do
 		if entry.on then
-			entry.preview:SetAlpha(previewing and 1 or 0)
+			SetSwitch(entry, entry.preview, previewing)
 			-- Without a slot the stacks are unknown, so no glow rather than a constant one.
-			entry.vfClip:SetAlpha((not previewing and entry.vf and entry.vf.container) and 1 or 0)
+			SetSwitch(entry, entry.vfSwitch, not previewing and entry.vf and entry.vf.container)
 		end
 	end
 end
@@ -1264,6 +1349,24 @@ local function ClipGeometry(entry)
 		Offset(entry.vfClip, "GetLeft", entry.gate, "GetLeft"), Offset(entry.vfClip, "GetRight", entry.gate, "GetLeft"))
 end
 
+-- The refusals an entry noted, for the debug lines: glow area placement, a restyle of a clipped glow, the last update.
+local function EntryNotes(entry)
+	local out = {}
+	if entry.gateNote then
+		out[#out + 1] = "; glow area: " .. entry.gateNote
+	end
+	if entry.styleNote then
+		out[#out + 1] = "; restyle refused: " .. entry.styleNote
+	end
+	if entry.feedNote then
+		out[#out + 1] = "; update refused: " .. entry.feedNote
+	end
+	if entry.switchNote then
+		out[#out + 1] = "; switch refused: " .. entry.switchNote
+	end
+	return table.concat(out)
+end
+
 local function MetaGlowDebug(Show)
 	local db = ns.db
 	debugOut(("  Metamorphosis glow: %s, up to %d Voidfall stacks, style %s"):format(db.glowMetaEnabled and "on" or "off",
@@ -1273,12 +1376,12 @@ local function MetaGlowDebug(Show)
 		if entry.on then
 			n = n + 1
 			local vf = entry.vf
-			debugOut(("    on %s%s: glow alpha %s (holder %s, clip shown %s), open width %s (0 = closed: Voidfall above the limit); Voidfall slot %s, Voidfall seen %s, clip on its text %s, stack text width %s; %s; aspect %s; problem %s%s"):format(
-				button:GetName() or "?", button:IsVisible() and "" or " (hidden)", Show(entry.vfClip:GetAlpha()),
+			debugOut(("    on %s%s: glow switch %s (holder %s, clip shown %s), open width %s (0 = closed: Voidfall above the limit); Voidfall slot %s, Voidfall seen %s, clip on its text %s, stack text width %s; %s; aspect %s; problem %s%s"):format(
+				button:GetName() or "?", button:IsVisible() and "" or " (hidden)", Show(Ask(entry.vfSwitch, "GetAlpha")),
 				Show(entry.holder:GetAlpha()), Show(Ask(entry.vfClip, "IsVisible")),
 				Show(Ask(entry.vfClip, "GetWidth")), vf and vf.container and "built" or "none", tostring(vf and vf.button ~= nil or false),
 				tostring(vf and vf.anchored or false), Show(Ask(vf and vf.text, "GetStringWidth")), ClipGeometry(entry),
-				AspectText(entry), tostring(vf and vf.note), entry.gateNote and ("; glow area: " .. entry.gateNote) or ""))
+				AspectText(entry), tostring(vf and vf.note), EntryNotes(entry)))
 		end
 	end
 	if n == 0 then
@@ -1305,12 +1408,12 @@ local function SoulGlowDebug(Show)
 			n = n + 1
 			local fill = entry.gate:GetStatusBarTexture()
 			local vf = entry.vf
-			debugOut(("    %s on %s%s: gate %s (fill %s of %s); Voidfall glow %s, slot %s, Voidfall seen %s, clip on its text %s, open width %s; %s; aspect %s; problem %s%s"):format(
-				entry.rule.name, button:GetName() or "?", button:IsVisible() and "" or " (hidden)", Show(entry.gate:GetValue()),
+			debugOut(("    %s on %s%s: gate %s (fill %s of %s); Voidfall glow %s (switch %s), slot %s, Voidfall seen %s, clip on its text %s, open width %s; %s; aspect %s; problem %s%s"):format(
+				entry.rule.name, button:GetName() or "?", button:IsVisible() and "" or " (hidden)", Show(Ask(entry.gate, "GetValue")),
 				Show(Ask(fill, "GetWidth")), Show(Ask(entry.gate, "GetWidth")), entry.void and "on" or "off",
-				vf and vf.container and "built" or "none", tostring(vf and vf.button ~= nil or false),
+				Show(Ask(entry.vfSwitch, "GetAlpha")), vf and vf.container and "built" or "none", tostring(vf and vf.button ~= nil or false),
 				tostring(vf and vf.anchored or false), Show(Ask(entry.vfClip, "GetWidth")), ClipGeometry(entry), AspectText(entry),
-				tostring(vf and vf.note), entry.gateNote and ("; glow area: " .. entry.gateNote) or ""))
+				tostring(vf and vf.note), EntryNotes(entry)))
 		end
 	end
 	if n == 0 then
@@ -1440,7 +1543,9 @@ function ns.VengeanceDebug()
 	for _, st in ipairs(guards) do
 		if st.total > 0 then
 			any = true
-			print(("  ERRORS in %s: %d%s; last: %s"):format(st.name, st.total, st.stopped and " (stopped)" or "", st.err))
+			local resting = st.pausedUntil and GetTime() < st.pausedUntil
+			print(("  ERRORS in %s: %d, rested %d times%s; last: %s"):format(st.name, st.total, st.pauses,
+				resting and " (resting now)" or "", st.err))
 		end
 	end
 	if not any then
