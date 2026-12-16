@@ -801,6 +801,14 @@ local function BuildGlowPage()
 				ns.db.dkHeartStrikeDecay = v
 			end)
 		listTop = -92
+	elseif ns.IsDemonHunter() then
+		widgets.dhFieryBrandHold = Checkbox(c, "Fiery Brand: no glow while your brand is up (12 s after each cast)", 0, -56,
+			function()
+				return ns.db.dhFieryBrandHold
+			end, function(v)
+				ns.db.dhFieryBrandHold = v
+			end)
+		listTop = -92
 	end
 
 	local scroll = CreateFrame("ScrollFrame", nil, c, "UIPanelScrollFrameTemplate")
@@ -1326,11 +1334,10 @@ end
 
 local function BuildFelfirePage()
 	local page = Page("felfire", "Felfire Fist",
-		"With the Felfire Fist talent, Infernal Strike places a Sigil of Flame where you land if you use it within 5 seconds of entering combat (or out of combat). Infernal Strike glows on your action bars while it would. The game itself shows the glow, so it works in combat.")
-	local c = FeaturePanel(page, "glowFfEnabled", "Glow Infernal Strike while it places a Sigil of Flame", 150)
-	BoundCheckbox(c, "glowFfOutOfCombat", "Also out of combat (then it glows the whole time between pulls)", 0, 0)
-	GlowStyleDropdown(c, "glowFfStyle", 0, -40)
-	widgets.glowFfColor = ColorSwatch(c, 200, -40, function()
+		"With the Felfire Fist talent, Infernal Strike places a Sigil of Flame where you land if you use it out of combat or within 5 seconds of entering combat. Infernal Strike glows on your action bars while the Felfire Fist buff is on you. The game itself shows the glow, so it works in combat.")
+	local c = FeaturePanel(page, "glowFfEnabled", "Glow Infernal Strike while Felfire Fist is up", 110)
+	GlowStyleDropdown(c, "glowFfStyle", 0, 0)
+	widgets.glowFfColor = ColorSwatch(c, 200, 0, function()
 		return ns.db.glowFfColor
 	end)
 end

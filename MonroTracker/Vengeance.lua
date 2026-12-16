@@ -1228,19 +1228,72 @@ local function FeedSoulGlows()
 	end
 end
 
--- Metamorphosis glow: Metamorphosis glows while Voidfall is at or below glowMetaMax stacks (none or 1 by default), so it is
--- pressed before the stacks are spent. One inverse clip, `vfClip`: the slot's stack text is narrow up to glowMetaMax
--- stacks and a long run of letters above, and the clip starts where the text ends, so it covers the glow area only while
--- the text is narrow. No Voidfall is covered too: before any is seen the clip is open over the whole area, and when the
--- buff drops the text keeps the width of its last count, which is always 1 (the ready buff is spent 3 -> 2 -> 1 -> gone,
--- and the building buff only leaves at 2 when the ready one replaces it at 3). That is also why the limit is at least 1.
--- Nothing asks the engine's button whether it is shown: in combat it refuses the call.
--- Vengeance's Metamorphosis is 187827 on live buttons, 191427 is the shared (Havoc) ID some bars store; both match.
+-- Metamorphosis glow: Metamorphosis glows while Voidfall is at or below glowMetaMax stacks (none or 1 by default), so
+-- it is pressed before the stacks are spent, unless Metamorphosis is already up or on cooldown (see MetaReadyAlpha
+-- below). One inverse clip, `vfClip`: the slot's stack text is narrow up to glowMetaMax stacks and a long run of
+-- letters above, and the clip starts where the text ends, so it covers the glow area only while the text is narrow. No
+-- Voidfall is covered too: before any is seen the clip is open over the whole area, and when the buff drops the text
+-- keeps the width of its last count, which is always 1 (the ready buff is spent 3 -> 2 -> 1 -> gone, and the building
+-- buff only leaves at 2 when the ready one replaces it at 3). That is also why the limit is at least 1. Nothing asks
+-- the engine's button whether it is shown: in combat it refuses the call. Vengeance's Metamorphosis is 187827 on live
+-- buttons, 191427 is the shared (Havoc) ID some bars store; both match.
 local METAMORPHOSIS_IDS = { 187827, 191427 }
 local metaEntries = {}
 
 local function MetaMax()
 	return math.max(1, ns.db.glowMetaMax or 1)
+end
+
+-- No glow while Metamorphosis is already up. A paid Metamorphosis cast on top of a running one restarts it at 20 s and the
+-- time left is lost (combat logs 2026-12-15: a free one, then the paid one 6 s later, at 13:40:21 and 18:36:55, about 4 s
+-- lost each time); a free one (Untethered Rage, 10 s) adds its time on top (five casts, each ending about 30 s after the
+-- paid one). The buff is hidden in combat, so two things stand in for it:
+--  * the cooldown: a paid Metamorphosis starts it, so the glow also needs Metamorphosis off cooldown. The client turns
+--    the cooldown into an alpha itself (a duration object through a curve, as CooldownManagerCentered does), so this
+--    works in combat. While only the global cooldown runs, the last alpha is kept.
+--  * a cast clock: a free one leaves the cooldown alone, so every Metamorphosis cast holds the glow off for the 10 s a
+--    free one lasts, added on top of what is left, like the buff.
+local META_FREE_LENGTH = 10
+local metaUntil = 0 -- end of the Metamorphosis our own casts account for
+local metaReadyCurve -- alpha 1 with no cooldown left, 0 once there is any
+
+local metaCasts = CreateFrame("Frame")
+metaCasts:RegisterUnitEvent("UNIT_SPELLCAST_SUCCEEDED", "player")
+metaCasts:SetScript("OnEvent", function(_, _, _, _, spellID)
+	if issecretvalue and issecretvalue(spellID) then
+		return
+	end
+	if spellID == METAMORPHOSIS_IDS[1] or spellID == METAMORPHOSIS_IDS[2] then
+		metaUntil = math.max(metaUntil, GetTime()) + META_FREE_LENGTH
+	end
+end)
+
+-- Seconds of Metamorphosis our casts still account for (0 when none).
+local function MetaClockLeft()
+	return math.max(0, metaUntil - GetTime())
+end
+
+-- The alpha for "Metamorphosis is off cooldown" (secret in combat: only for SetAlpha), or nil to keep the last one
+-- (only the global cooldown is running, or the client has no way to say).
+local function MetaReadyAlpha()
+	if not (C_Spell.GetSpellCooldownDuration and C_CurveUtil and C_CurveUtil.CreateCurve) then
+		return 1
+	end
+	local info = C_Spell.GetSpellCooldown and C_Spell.GetSpellCooldown(METAMORPHOSIS_IDS[1])
+	local gcd = info and info.isOnGCD
+	if gcd ~= nil and not (issecretvalue and issecretvalue(gcd)) and gcd then
+		return nil
+	end
+	local duration = C_Spell.GetSpellCooldownDuration(METAMORPHOSIS_IDS[1])
+	if not duration then
+		return 1
+	end
+	if not metaReadyCurve then
+		metaReadyCurve = C_CurveUtil.CreateCurve()
+		metaReadyCurve:AddPoint(0, 1)
+		metaReadyCurve:AddPoint(0.001, 0)
+	end
+	return duration:EvaluateRemainingDuration(metaReadyCurve)
 end
 
 local function MetaEntry(button)
@@ -1256,7 +1309,9 @@ local function MetaEntry(button)
 	entry.preview = CreateFrame("Frame", nil, entry.holder)
 	entry.preview:SetAllPoints(entry.holder)
 	entry.previewVisual = GlowVisual(entry.preview, button)
-	entry.vfSwitch = CreateFrame("Frame", nil, entry.holder) -- on/off for `vfClip`, which is refused in combat
+	entry.readyGate = CreateFrame("Frame", nil, entry.holder) -- Metamorphosis off cooldown, as an alpha (MetaReadyAlpha)
+	entry.readyGate:SetAllPoints(entry.holder)
+	entry.vfSwitch = CreateFrame("Frame", nil, entry.readyGate) -- on/off for `vfClip`, which is refused in combat
 	entry.vfSwitch:SetAllPoints(entry.holder)
 	entry.vfSwitch:SetAlpha(0)
 	entry.vfClip, entry.aspect = AspectFrame(entry.vfSwitch)
@@ -1318,11 +1373,25 @@ end
 
 local function FeedMetaGlows()
 	local previewing = ns.IsPreview()
+	local metaUp = MetaClockLeft() > 0
+	local ready, readyErr = 1, nil
+	if not previewing then
+		local ok, value = pcall(MetaReadyAlpha)
+		if ok then
+			ready = value
+		else
+			readyErr = value
+		end
+	end
 	for _, entry in pairs(metaEntries) do
 		if entry.on then
 			SetSwitch(entry, entry.preview, previewing)
+			if ready ~= nil then
+				local ok, err = pcall(entry.readyGate.SetAlpha, entry.readyGate, ready)
+				entry.readyNote = not ok and tostring(err) or readyErr and tostring(readyErr) or nil
+			end
 			-- Without a slot the stacks are unknown, so no glow rather than a constant one.
-			SetSwitch(entry, entry.vfSwitch, not previewing and entry.vf and entry.vf.container)
+			SetSwitch(entry, entry.vfSwitch, not previewing and not metaUp and entry.vf and entry.vf.container)
 		end
 	end
 end
@@ -1390,6 +1459,9 @@ local function EntryNotes(entry)
 	if entry.feedNote then
 		out[#out + 1] = "; update refused: " .. entry.feedNote
 	end
+	if entry.readyNote then
+		out[#out + 1] = "; cooldown gate: " .. entry.readyNote
+	end
 	if entry.switchNote then
 		out[#out + 1] = "; switch refused: " .. entry.switchNote
 	end
@@ -1400,14 +1472,18 @@ local function MetaGlowDebug(Show)
 	local db = ns.db
 	debugOut(("  Metamorphosis glow: %s, up to %d Voidfall stacks, style %s"):format(db.glowMetaEnabled and "on" or "off",
 		MetaMax(), tostring(db.glowMetaStyle)))
+	local okReady, ready = pcall(MetaReadyAlpha)
+	debugOut(("    held off: Metamorphosis up by our casts %s; off-cooldown alpha %s"):format(
+		MetaClockLeft() > 0 and ("yes, %.1f s left"):format(MetaClockLeft()) or "no",
+		okReady and (ready == nil and "kept (global cooldown)" or Show(ready)) or ("error " .. tostring(ready))))
 	local n = 0
 	for button, entry in pairs(metaEntries) do
 		if entry.on then
 			n = n + 1
 			local vf = entry.vf
-			debugOut(("    on %s%s: glow switch %s (holder %s, clip shown %s), open width %s (0 = closed: Voidfall above the limit); Voidfall slot %s, Voidfall seen %s, clip on its text %s, stack text width %s; %s; aspect %s; problem %s%s"):format(
+			debugOut(("    on %s%s: glow switch %s (holder %s, cooldown gate %s, clip shown %s), open width %s (0 = closed: Voidfall above the limit); Voidfall slot %s, Voidfall seen %s, clip on its text %s, stack text width %s; %s; aspect %s; problem %s%s"):format(
 				button:GetName() or "?", button:IsVisible() and "" or " (hidden)", Show(Ask(entry.vfSwitch, "GetAlpha")),
-				Show(entry.holder:GetAlpha()), Show(Ask(entry.vfClip, "IsVisible")),
+				Show(entry.holder:GetAlpha()), Show(Ask(entry.readyGate, "GetAlpha")), Show(Ask(entry.vfClip, "IsVisible")),
 				Show(Ask(entry.vfClip, "GetWidth")), vf and vf.container and "built" or "none", tostring(vf and vf.button ~= nil or false),
 				tostring(vf and vf.anchored or false), Show(Ask(vf and vf.text, "GetStringWidth")), ClipGeometry(entry),
 				AspectText(entry), tostring(vf and vf.note), EntryNotes(entry)))
@@ -1667,8 +1743,8 @@ end
 --  * Felfire Fist (talent): Infernal Strike places a Sigil of Flame where you land, out of combat or within 5 s of entering
 --    combat. Two buffs (combat logs 2026-12-15): 1265751 while out of combat (refreshed about every 5 s, so it is up the whole
 --    time between pulls) and 1265759, the 5 s window once combat starts; an Infernal Strike in it removes it and a Sigil of
---    Flame is placed without being cast (Sigil of Flame energize at the same moment, its damage when you land). By default
---    only the combat window glows; glowFfOutOfCombat adds the other buff.
+--    Flame is placed without being cast (Sigil of Flame energize at the same moment, its damage when you land). Infernal
+--    Strike glows while either buff is on you, so out of combat it glows the whole time (asked for, 2026-12-16).
 
 local FELFIRE_FIST_COMBAT, FELFIRE_FIST_IDLE = 1265759, 1265751
 local INFERNAL_STRIKE = 189110
@@ -1681,11 +1757,8 @@ local AURA_GLOWS = {
 		end },
 	{ key = "ff", name = "Felfire Fist", spellName = "Infernal Strike", spells = { INFERNAL_STRIKE }, on = "glowFfEnabled",
 		style = "glowFfStyle", color = "glowFfColor",
-		auras = function(db)
-			if db.glowFfOutOfCombat then
-				return { FELFIRE_FIST_COMBAT, FELFIRE_FIST_IDLE }
-			end
-			return { FELFIRE_FIST_COMBAT }
+		auras = function()
+			return { FELFIRE_FIST_COMBAT, FELFIRE_FIST_IDLE }
 		end },
 }
 local auraGlowEntries = {} -- rule key -> bar button -> entry, see AuraGlowEntry

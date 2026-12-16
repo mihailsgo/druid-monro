@@ -297,6 +297,10 @@ function ns.GlowDebug()
 		local inDecay, source = ns.InDeathAndDecay()
 		print(("  Heart Strike in Death and Decay: %s; in Death and Decay: %s (%s)"):format(ns.db.dkHeartStrikeDecay and "on" or "off",
 			inDecay and "yes" or "no", source))
+	elseif ns.IsDemonHunter() then
+		local up, source = ns.FieryBrandUp()
+		print(("  Fiery Brand held off while a brand is up: %s; brand up: %s (%s)"):format(ns.db.dhFieryBrandHold and "on" or "off",
+			up and "yes" or "no", source))
 	end
 
 	local list = ns.GlowList()

@@ -53,13 +53,48 @@ local DND_DURATION = 10
 local dndUntil = 0 -- end of the last Death and Decay we cast, for when the client will not show the buff
 local dndAuraSeen = false -- the buff has been readable at least once, so its absence can be believed
 
-local dndEvents = CreateFrame("Frame")
-dndEvents:RegisterUnitEvent("UNIT_SPELLCAST_SUCCEEDED", "player")
-dndEvents:SetScript("OnEvent", function(_, _, _, _, spellID)
-	if not IsSecret(spellID) and spellID == DND_CAST then
+-- Vengeance Demon Hunter: Fiery Brand does not glow while a brand of ours is up. A second brand on the same enemy restarts
+-- it and the time left is lost (combat logs 2026-12-15: recasts at 13:37:17 and 14:57:03, each about 11.5 s into a brand,
+-- then lasted 12.5 and 16.9 s, as long as a fresh one), and the Fiery Brand buff on us restarts at 12 s with every brand.
+-- That buff is hidden in combat, so each cast holds the glow off for a brand's base 12 s (Charred Flesh can stretch the
+-- brand a few seconds more); whenever the buff can be read, it counts too.
+local FIERY_BRAND = 204021
+local FIERY_BRAND_BUFF = 207771
+local BRAND_DURATION = 12
+local brandUntil = 0 -- end of the base duration of the last Fiery Brand we cast
+
+local castEvents = CreateFrame("Frame")
+castEvents:RegisterUnitEvent("UNIT_SPELLCAST_SUCCEEDED", "player")
+castEvents:SetScript("OnEvent", function(_, _, _, _, spellID)
+	if IsSecret(spellID) then
+		return
+	end
+	if spellID == DND_CAST then
 		dndUntil = GetTime() + DND_DURATION
+	elseif spellID == FIERY_BRAND then
+		brandUntil = GetTime() + BRAND_DURATION
 	end
 end)
+
+-- true/false, plus where the answer came from (for /mtr glowdebug).
+function ns.FieryBrandUp()
+	if C_UnitAuras and C_UnitAuras.GetPlayerAuraBySpellID then
+		local ok, aura = pcall(C_UnitAuras.GetPlayerAuraBySpellID, FIERY_BRAND_BUFF)
+		if ok and aura then
+			return true, "buff"
+		end
+	end
+	local left = brandUntil - GetTime()
+	if left > 0 then
+		return true, ("cast %.1f s ago"):format(BRAND_DURATION - left)
+	end
+	return false, "no brand of ours"
+end
+
+-- Abilities held off the glow while their effect is still up (pressing again would only restart it).
+local function HeldOff(spellID)
+	return spellID == FIERY_BRAND and ns.db.dhFieryBrandHold and ns.IsDemonHunter() and (ns.FieryBrandUp())
+end
 
 -- true/false, plus where the answer came from (for /mtr glowdebug).
 function ns.InDeathAndDecay()
@@ -114,7 +149,7 @@ function ns.ReadyGlowSpells()
 	local preview = ns.IsPreview()
 	local ids, names, any = {}, {}, false
 	for _, entry in ipairs(ns.GlowList()) do
-		if entry.enabled and (preview or ns.SpellState(entry.spellID) == "ready") then
+		if entry.enabled and (preview or (ns.SpellState(entry.spellID) == "ready" and not HeldOff(entry.spellID))) then
 			any = true
 			AddSpell(ids, names, entry.spellID)
 		end

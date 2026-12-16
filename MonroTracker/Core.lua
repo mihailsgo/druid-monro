@@ -176,8 +176,7 @@ ns.defaults = {
 	glowUrEnabled = true, -- Metamorphosis glows on the action bars while Untethered Rage is up
 	glowUrStyle = "proc",
 	glowUrColor = { r = 0.35, g = 1, b = 0.25 },
-	glowFfEnabled = true, -- Infernal Strike glows while Felfire Fist would make it place a Sigil of Flame (the 5 s after combat starts)
-	glowFfOutOfCombat = false, -- also out of combat, where Felfire Fist is up the whole time between pulls
+	glowFfEnabled = true, -- Infernal Strike glows while a Felfire Fist buff is on you (it would place a Sigil of Flame)
 	glowFfStyle = "proc",
 	glowFfColor = { r = 1, g = 0.45, b = 0.1 },
 
@@ -226,6 +225,7 @@ ns.defaults = {
 	trinketGlow = true, -- glow the trinket on the default action bars while it can be used
 	glowEnabled = true, -- master switch for the Glow page: abilities that glow on the action bars while they can be used
 	glowSpells = {}, -- class token -> { { spellID, enabled }, ... }, see AbilityGlow.lua
+	dhFieryBrandHold = true, -- Demon Hunter: Fiery Brand does not glow while a brand of ours is up (12 s after each cast)
 	dkHeartStrikeDecay = true, -- Death Knight: glow Heart Strike on the action bars while the Death and Decay buff is on you
 	heartEnabled = true, -- "Heart of the Wild ready"
 	apexEnabled = true, -- "Apex" when Wild Guardian's Answered Calling procs
@@ -283,6 +283,8 @@ eventFrame:SetScript("OnEvent", function(self, event, arg1)
 			old.enrageMarkerFilter = nil
 		end
 		old.enrageSpellMarker = nil
+		-- 2026-12-16: the Felfire Fist glow watches both of its buffs; its "also out of combat" option is gone.
+		old.glowFfOutOfCombat = nil
 		ApplyDefaults(MonroTrackerDB, ns.defaults)
 		ns.db = MonroTrackerDB
 		if ns.InitDisplay then

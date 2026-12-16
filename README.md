@@ -84,6 +84,12 @@ usable (rune or runic power available). If the client will not show the buff in 
 started by your own Death and Decay cast, so it can stay lit for a moment after you step out of it. `/mtr glowdebug` shows
 which of the two it is using.
 
+**Demon Hunters** get **Fiery Brand: no glow while your brand is up** (on by default): Fiery Brand leaves the glow for 12
+seconds after you cast it (a brand's base length), or while the Fiery Brand buff on you can be read, so the second charge
+is not spent on the same enemy by mistake: a second brand there restarts it and the time it had left is lost (combat logs,
+2026-12-15). The buff is hidden in combat, so the 12 s timer is what counts there; Charred Flesh can keep a brand up a few
+seconds longer. `/mtr glowdebug` shows whether a brand is up and why.
+
 ### 5. Rage panel
 A rage bar shown while you are in Bear Form.
 
@@ -221,6 +227,12 @@ none of them is read by Lua:
 - **Metamorphosis glow**: Metamorphosis glows while you have no Voidfall or at most 1 stack (the stacks, from 1 to 5, the
   style and the colour are yours to choose). It is an inverse clip: open while the engine stack text is the narrow one,
   which is the case at low stacks, before any Voidfall has been seen, and after Voidfall drops (its last count is 1).
+  It stays off while **Metamorphosis is already up or on cooldown**: a paid Metamorphosis cast on top of a running one
+  restarts it at 20 s and the time left is lost (combat logs: about 4 s, twice), so the glow needs Metamorphosis off
+  cooldown (the client turns the cooldown into an alpha, so this works in combat; the last value is kept while only the
+  global cooldown runs) and stays off for 10 s after each Metamorphosis cast (the length of a free one, which does not
+  start the cooldown; casts add up like the buff). The Untethered Rage glow is not held back: a free Metamorphosis on
+  top of a running one adds its 10 s (five casts in the logs, each Metamorphosis ending about 30 s after the paid one).
 - The stack text is never empty (an empty text may leave the clip nothing to measure from; EllesmereUI's gates use a
   narrow character too), starts 48 px left of the glow area so the narrow text ends before it, and no clip is more than
   a few thousand pixels wide.
@@ -237,10 +249,11 @@ none of them is read by Lua:
   animations are handed to that button (`AddAuraShownAnimation`), which plays them only then. That button refuses addon
   code once made, so a new look builds a new one, out of combat.
 - **Felfire Fist** (own sidebar entry): with this talent Infernal Strike places a Sigil of Flame where you land, out of
-  combat or within 5 s of entering combat, and **Infernal Strike glows** on your bars while it would (orange proc by
-  default), built the same way as the Untethered Rage glow. The talent shows as two buffs (combat log): 1265751, up the
-  whole time you are out of combat, and 1265759, the 5 s window once combat starts, which an Infernal Strike uses up
-  (the Sigil of Flame appears without being cast). Only the combat window glows unless **Also out of combat** is on.
+  combat or within 5 s of entering combat, and **Infernal Strike glows** on your bars while the Felfire Fist buff is on
+  you (orange proc by default), built the same way as the Untethered Rage glow. The talent shows as two buffs (combat
+  log), both watched: 1265751, up the whole time you are out of combat, and 1265759, the 5 s window once combat starts,
+  which an Infernal Strike uses up (the Sigil of Flame appears without being cast). So out of combat the button glows
+  the whole time, and in combat for those 5 s.
 - **Glow look**: one page for the size, brightness and thick-border width of every Vengeance glow; styles are Blizzard proc, pulsing border, thick border, or proc + thick border.
 - A part that keeps failing now prints its error once in chat and stops, instead of flooding the game's "large number of errors" warning; `/mtr vengeancedebug` lists the errors.
 - `/mtr vengeancedebug` shows the spec, what each display reads, whether the Voidfall engine display was built, and which of
