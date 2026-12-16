@@ -808,7 +808,13 @@ local function BuildGlowPage()
 			end, function(v)
 				ns.db.dhFieryBrandHold = v
 			end)
-		listTop = -92
+		widgets.dhMetaHold = Checkbox(c, "Metamorphosis: no glow while it is up (10 s after each cast in combat)", 0, -86,
+			function()
+				return ns.db.dhMetaHold
+			end, function(v)
+				ns.db.dhMetaHold = v
+			end)
+		listTop = -122
 	end
 
 	local scroll = CreateFrame("ScrollFrame", nil, c, "UIPanelScrollFrameTemplate")

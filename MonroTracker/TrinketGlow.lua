@@ -301,6 +301,12 @@ function ns.GlowDebug()
 		local up, source = ns.FieryBrandUp()
 		print(("  Fiery Brand held off while a brand is up: %s; brand up: %s (%s)"):format(ns.db.dhFieryBrandHold and "on" or "off",
 			up and "yes" or "no", source))
+		local metaUp, metaSource = ns.MetamorphosisUp()
+		print(("  Metamorphosis held off while it is up: %s; Metamorphosis up: %s (%s)"):format(ns.db.dhMetaHold and "on" or "off",
+			metaUp and "yes" or "no", metaSource))
+		local hidden, seen = ns.HiddenCasts()
+		print(("  your casts since login: %d, %d of them with the spell ID hidden (those cannot start the cast clocks)"):format(
+			seen, hidden))
 	end
 
 	local list = ns.GlowList()

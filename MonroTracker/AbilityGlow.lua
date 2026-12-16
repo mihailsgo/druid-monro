@@ -62,19 +62,101 @@ local FIERY_BRAND = 204021
 local FIERY_BRAND_BUFF = 207771
 local BRAND_DURATION = 12
 local brandUntil = 0 -- end of the base duration of the last Fiery Brand we cast
+local brandSource = "cast" -- what started the clock: "cast" or "charge spent"
+local brandCastAt = 0 -- when a cast with a readable spell ID last started it
 
-local castEvents = CreateFrame("Frame")
-castEvents:RegisterUnitEvent("UNIT_SPELLCAST_SUCCEEDED", "player")
-castEvents:SetScript("OnEvent", function(_, _, _, _, spellID)
+-- In a raid boss fight the clock never started (screenshot 2026-12-16 13:16:09, The Lost Explorers, heroic: Fiery Brand
+-- lit 5 s after a cast). Boss fights hide more than other combat, most likely the spell ID of our own casts. Whether
+-- Fiery Brand is recharging is still told (isActive, not secret), so a recharge starting also starts the clock: that is
+-- a brand cast from full charges. A cast from the last charge leaves the recharge running and is not seen this way, but
+-- then no charge is left to glow until the recharge ends.
+local brandRecharging -- the last isActive reading (nil = unknown)
+
+local function WatchBrandCharges()
+	local ok, info = pcall(C_Spell.GetSpellCharges, FIERY_BRAND)
+	local active = ok and info and info.isActive
+	if active == nil or IsSecret(active) then
+		brandRecharging = nil
+		return
+	end
+	local now = GetTime()
+	if active and brandRecharging == false and now - brandCastAt > 1 then
+		brandUntil, brandSource = now + BRAND_DURATION, "charge spent"
+	end
+	brandRecharging = active
+end
+
+-- Casts of ours seen, and how many came with the spell ID hidden (for /mtr glowdebug).
+local castsSeen, castsHidden = 0, 0
+
+-- Vengeance Demon Hunter: Metamorphosis does not glow while it is already up. A paid one cast on top restarts it at 20 s
+-- and the time left is lost; a free one (Untethered Rage, 10 s) adds its 10 s on top (combat logs 2026-12-15). The buff
+-- (187827, the spell's own ID) is hidden in combat, so each cast also counts as 10 s more, added on top of what is
+-- left, like a free one. A paid one lasts 20 s but starts the cooldown, which keeps it off the ready glow anyway; a free
+-- one leaves the cooldown alone, so without this the ready glow lit Metamorphosis all through a free one (screenshot
+-- 2026-12-16). Vengeance.lua's low-Voidfall Metamorphosis glow uses the same clock.
+local METAMORPHOSIS = 187827
+local METAMORPHOSIS_SHARED = 191427 -- the Havoc ID some bars store
+local META_FREE_LENGTH = 10
+local metaUntil = 0 -- end of the Metamorphosis our own casts account for
+
+local function OnCast(spellID)
+	castsSeen = castsSeen + 1
 	if IsSecret(spellID) then
+		castsHidden = castsHidden + 1
 		return
 	end
 	if spellID == DND_CAST then
 		dndUntil = GetTime() + DND_DURATION
 	elseif spellID == FIERY_BRAND then
-		brandUntil = GetTime() + BRAND_DURATION
+		brandUntil, brandSource, brandCastAt = GetTime() + BRAND_DURATION, "cast", GetTime()
+	elseif spellID == METAMORPHOSIS or spellID == METAMORPHOSIS_SHARED then
+		metaUntil = math.max(metaUntil, GetTime()) + META_FREE_LENGTH
 	end
+end
+
+local function WatchCharges()
+	if ns.IsDemonHunter and ns.IsDemonHunter() and C_Spell.GetSpellCharges then
+		WatchBrandCharges()
+	end
+end
+
+local castEvents = CreateFrame("Frame")
+castEvents:RegisterUnitEvent("UNIT_SPELLCAST_SUCCEEDED", "player")
+castEvents:RegisterEvent("SPELL_UPDATE_CHARGES")
+castEvents:RegisterEvent("SPELL_UPDATE_COOLDOWN")
+castEvents:SetScript("OnEvent", function(_, event, _, _, spellID)
+	if event == "UNIT_SPELLCAST_SUCCEEDED" then
+		OnCast(spellID)
+	end
+	WatchCharges()
 end)
+C_Timer.NewTicker(0.25, WatchCharges) -- a recharge starting is not always announced by an event
+
+-- "N of M" casts of ours seen with the spell ID hidden (for /mtr glowdebug).
+function ns.HiddenCasts()
+	return castsHidden, castsSeen
+end
+
+-- Seconds of Metamorphosis our casts still account for (0 when none).
+function ns.MetaClockLeft()
+	return math.max(0, metaUntil - GetTime())
+end
+
+-- true/false, plus where the answer came from (for the debug commands).
+function ns.MetamorphosisUp()
+	if C_UnitAuras and C_UnitAuras.GetPlayerAuraBySpellID then
+		local ok, aura = pcall(C_UnitAuras.GetPlayerAuraBySpellID, METAMORPHOSIS)
+		if ok and aura then
+			return true, "buff"
+		end
+	end
+	local left = ns.MetaClockLeft()
+	if left > 0 then
+		return true, ("our casts, %.1f s left"):format(left)
+	end
+	return false, "no Metamorphosis of ours"
+end
 
 -- true/false, plus where the answer came from (for /mtr glowdebug).
 function ns.FieryBrandUp()
@@ -86,14 +168,23 @@ function ns.FieryBrandUp()
 	end
 	local left = brandUntil - GetTime()
 	if left > 0 then
-		return true, ("cast %.1f s ago"):format(BRAND_DURATION - left)
+		return true, ("%s %.1f s ago"):format(brandSource, BRAND_DURATION - left)
 	end
 	return false, "no brand of ours"
 end
 
 -- Abilities held off the glow while their effect is still up (pressing again would only restart it).
 local function HeldOff(spellID)
-	return spellID == FIERY_BRAND and ns.db.dhFieryBrandHold and ns.IsDemonHunter() and (ns.FieryBrandUp())
+	if not ns.IsDemonHunter() then
+		return false
+	end
+	if spellID == FIERY_BRAND then
+		return ns.db.dhFieryBrandHold and (ns.FieryBrandUp())
+	end
+	if spellID == METAMORPHOSIS or spellID == METAMORPHOSIS_SHARED then
+		return ns.db.dhMetaHold and (ns.MetamorphosisUp())
+	end
+	return false
 end
 
 -- true/false, plus where the answer came from (for /mtr glowdebug).

@@ -1248,52 +1248,59 @@ end
 -- time left is lost (combat logs 2026-12-15: a free one, then the paid one 6 s later, at 13:40:21 and 18:36:55, about 4 s
 -- lost each time); a free one (Untethered Rage, 10 s) adds its time on top (five casts, each ending about 30 s after the
 -- paid one). The buff is hidden in combat, so two things stand in for it:
---  * the cooldown: a paid Metamorphosis starts it, so the glow also needs Metamorphosis off cooldown. The client turns
---    the cooldown into an alpha itself (a duration object through a curve, as CooldownManagerCentered does), so this
---    works in combat. While only the global cooldown runs, the last alpha is kept.
---  * a cast clock: a free one leaves the cooldown alone, so every Metamorphosis cast holds the glow off for the 10 s a
---    free one lasts, added on top of what is left, like the buff.
-local META_FREE_LENGTH = 10
-local metaUntil = 0 -- end of the Metamorphosis our own casts account for
+--  * the cooldown: a paid Metamorphosis starts it, so the glow also needs Metamorphosis off cooldown (MetaReadyAlpha).
+--  * a cast clock (ns.MetaClockLeft, AbilityGlow.lua): a free one leaves the cooldown alone, so every Metamorphosis cast
+--    holds the glow off for the 10 s a free one lasts, added on top of what is left, like the buff.
 local metaReadyCurve -- alpha 1 with no cooldown left, 0 once there is any
 
-local metaCasts = CreateFrame("Frame")
-metaCasts:RegisterUnitEvent("UNIT_SPELLCAST_SUCCEEDED", "player")
-metaCasts:SetScript("OnEvent", function(_, _, _, _, spellID)
-	if issecretvalue and issecretvalue(spellID) then
-		return
-	end
-	if spellID == METAMORPHOSIS_IDS[1] or spellID == METAMORPHOSIS_IDS[2] then
-		metaUntil = math.max(metaUntil, GetTime()) + META_FREE_LENGTH
-	end
-end)
-
--- Seconds of Metamorphosis our casts still account for (0 when none).
-local function MetaClockLeft()
-	return math.max(0, metaUntil - GetTime())
+local function Readable(v)
+	return v ~= nil and not (issecretvalue and issecretvalue(v))
 end
 
--- The alpha for "Metamorphosis is off cooldown" (secret in combat: only for SetAlpha), or nil to keep the last one
--- (only the global cooldown is running, or the client has no way to say).
-local function MetaReadyAlpha()
-	if not (C_Spell.GetSpellCooldownDuration and C_CurveUtil and C_CurveUtil.CreateCurve) then
-		return 1
-	end
-	local info = C_Spell.GetSpellCooldown and C_Spell.GetSpellCooldown(METAMORPHOSIS_IDS[1])
-	local gcd = info and info.isOnGCD
-	if gcd ~= nil and not (issecretvalue and issecretvalue(gcd)) and gcd then
-		return nil
-	end
-	local duration = C_Spell.GetSpellCooldownDuration(METAMORPHOSIS_IDS[1])
-	if not duration then
-		return 1
-	end
+local function ReadyCurve()
 	if not metaReadyCurve then
 		metaReadyCurve = C_CurveUtil.CreateCurve()
 		metaReadyCurve:AddPoint(0, 1)
 		metaReadyCurve:AddPoint(0.001, 0)
 	end
-	return duration:EvaluateRemainingDuration(metaReadyCurve)
+	return metaReadyCurve
+end
+
+-- The alpha for "Metamorphosis is off cooldown", or nil to keep the last one (only the global cooldown is running), plus
+-- how it was read (for /mtr vengeancedebug). Metamorphosis is a charge spell on current clients (one charge), and a
+-- charge spell's recharge is not in its plain cooldown, which stays empty: reading only that kept the glow on with
+-- 1:46 of cooldown left (screenshot 2026-12-16). So the charge comes first. The client reports whether a cooldown or
+-- recharge is running (isActive) even in combat; failing that it turns the remaining time into an alpha itself (a
+-- duration object through a curve, as CooldownManagerCentered does), which is secret: only for SetAlpha.
+local function MetaReadyAlpha()
+	local id = METAMORPHOSIS_IDS[1]
+	local charges = C_Spell.GetSpellCharges and C_Spell.GetSpellCharges(id)
+	if charges then
+		if Readable(charges.isActive) then
+			return charges.isActive and 0 or 1, "recharge"
+		end
+		if C_Spell.GetSpellChargeDuration and C_CurveUtil and C_CurveUtil.CreateCurve then
+			local duration = C_Spell.GetSpellChargeDuration(id)
+			if duration then
+				return duration:EvaluateRemainingDuration(ReadyCurve()), "recharge time"
+			end
+		end
+		return 1, "recharge unknown"
+	end
+	local info = C_Spell.GetSpellCooldown and C_Spell.GetSpellCooldown(id)
+	if info and Readable(info.isOnGCD) and info.isOnGCD then
+		return nil, "global cooldown"
+	end
+	if info and Readable(info.isActive) then
+		return info.isActive and 0 or 1, "cooldown"
+	end
+	if C_Spell.GetSpellCooldownDuration and C_CurveUtil and C_CurveUtil.CreateCurve then
+		local duration = C_Spell.GetSpellCooldownDuration(id)
+		if duration then
+			return duration:EvaluateRemainingDuration(ReadyCurve()), "cooldown time"
+		end
+	end
+	return 1, "cooldown unknown"
 end
 
 local function MetaEntry(button)
@@ -1373,7 +1380,7 @@ end
 
 local function FeedMetaGlows()
 	local previewing = ns.IsPreview()
-	local metaUp = MetaClockLeft() > 0
+	local metaUp = ns.MetaClockLeft() > 0
 	local ready, readyErr = 1, nil
 	if not previewing then
 		local ok, value = pcall(MetaReadyAlpha)
@@ -1472,10 +1479,12 @@ local function MetaGlowDebug(Show)
 	local db = ns.db
 	debugOut(("  Metamorphosis glow: %s, up to %d Voidfall stacks, style %s"):format(db.glowMetaEnabled and "on" or "off",
 		MetaMax(), tostring(db.glowMetaStyle)))
-	local okReady, ready = pcall(MetaReadyAlpha)
+	local okReady, ready, how = pcall(MetaReadyAlpha)
+	local left = ns.MetaClockLeft()
 	debugOut(("    held off: Metamorphosis up by our casts %s; off-cooldown alpha %s"):format(
-		MetaClockLeft() > 0 and ("yes, %.1f s left"):format(MetaClockLeft()) or "no",
-		okReady and (ready == nil and "kept (global cooldown)" or Show(ready)) or ("error " .. tostring(ready))))
+		left > 0 and ("yes, %.1f s left"):format(left) or "no",
+		okReady and (ready == nil and "kept (global cooldown)" or ("%s (from %s)"):format(Show(ready), tostring(how)))
+			or ("error " .. tostring(ready))))
 	local n = 0
 	for button, entry in pairs(metaEntries) do
 		if entry.on then

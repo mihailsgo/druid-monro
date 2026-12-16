@@ -88,7 +88,15 @@ which of the two it is using.
 seconds after you cast it (a brand's base length), or while the Fiery Brand buff on you can be read, so the second charge
 is not spent on the same enemy by mistake: a second brand there restarts it and the time it had left is lost (combat logs,
 2026-12-15). The buff is hidden in combat, so the 12 s timer is what counts there; Charred Flesh can keep a brand up a few
-seconds longer. `/mtr glowdebug` shows whether a brand is up and why.
+seconds longer. In raid boss fights the spell ID of your own casts can come back hidden, so the timer also starts when
+Fiery Brand starts recharging (a brand from full charges; the client says whether it is recharging even then). A brand
+from your last charge is not seen that way, but then nothing is left to glow until the recharge ends. `/mtr glowdebug`
+shows whether a brand is up and why, and how many of your casts came with the spell ID hidden.
+
+They also get **Metamorphosis: no glow while it is up** (on by default): a free Metamorphosis (Untethered Rage) does not
+start the cooldown, so without this Metamorphosis counted as ready and glowed all through it. It leaves the glow while
+the Metamorphosis buff can be read, and in combat, where it is hidden, for 10 s after each Metamorphosis cast (a free
+one's length; casts add up like the buff). A paid one starts the cooldown, which keeps it off the glow anyway.
 
 ### 5. Rage panel
 A rage bar shown while you are in Bear Form.
@@ -229,9 +237,9 @@ none of them is read by Lua:
   which is the case at low stacks, before any Voidfall has been seen, and after Voidfall drops (its last count is 1).
   It stays off while **Metamorphosis is already up or on cooldown**: a paid Metamorphosis cast on top of a running one
   restarts it at 20 s and the time left is lost (combat logs: about 4 s, twice), so the glow needs Metamorphosis off
-  cooldown (the client turns the cooldown into an alpha, so this works in combat; the last value is kept while only the
-  global cooldown runs) and stays off for 10 s after each Metamorphosis cast (the length of a free one, which does not
-  start the cooldown; casts add up like the buff). The Untethered Rage glow is not held back: a free Metamorphosis on
+  cooldown and stays off for 10 s after each Metamorphosis cast (the length of a free one, which does not start the
+  cooldown; casts add up like the buff). Metamorphosis is a one-charge spell, so "on cooldown" is its recharge (its
+  plain cooldown stays empty); the client says whether that runs even in combat. The Untethered Rage glow is not held back: a free Metamorphosis on
   top of a running one adds its 10 s (five casts in the logs, each Metamorphosis ending about 30 s after the paid one).
 - The stack text is never empty (an empty text may leave the clip nothing to measure from; EllesmereUI's gates use a
   narrow character too), starts 48 px left of the glow area so the narrow text ends before it, and no clip is more than

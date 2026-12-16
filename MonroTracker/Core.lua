@@ -226,6 +226,7 @@ ns.defaults = {
 	glowEnabled = true, -- master switch for the Glow page: abilities that glow on the action bars while they can be used
 	glowSpells = {}, -- class token -> { { spellID, enabled }, ... }, see AbilityGlow.lua
 	dhFieryBrandHold = true, -- Demon Hunter: Fiery Brand does not glow while a brand of ours is up (12 s after each cast)
+	dhMetaHold = true, -- Demon Hunter: Metamorphosis does not glow while it is up (the buff, or 10 s per cast in combat)
 	dkHeartStrikeDecay = true, -- Death Knight: glow Heart Strike on the action bars while the Death and Decay buff is on you
 	heartEnabled = true, -- "Heart of the Wild ready"
 	apexEnabled = true, -- "Apex" when Wild Guardian's Answered Calling procs
