@@ -171,6 +171,11 @@ ns.defaults = {
 	urTimerFontSize = 18,
 	urShowEmpty = false, -- a dim icon while you have no Untethered Rage
 	urCombatOnly = false,
+	urGlow = true, -- a glow around the icon while you have Untethered Rage
+	urGlowStyle = "proc", -- one of ns.SOUL_GLOW_STYLES (Vengeance.lua)
+	urGlowColor = { r = 0.35, g = 1, b = 0.25 },
+	urGlowScale = 140, -- the icon glow's own size, percent of the icon (the bar glows use glowSoulScale)
+	urGlowBright = 2, -- 1-3 stacked copies, brighter
 	urX = 134,
 	urY = -110,
 	glowUrEnabled = true, -- Metamorphosis glows on the action bars while Untethered Rage is up

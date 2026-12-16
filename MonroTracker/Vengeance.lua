@@ -745,6 +745,7 @@ ns.SOUL_GLOW_STYLES = {
 	{ key = "pulse", name = "Pulsing border" },
 	{ key = "frame", name = "Thick border" },
 	{ key = "both", name = "Proc + thick border" },
+	{ key = "flash", name = "Flashing border" },
 }
 local PROC_ATLAS = "UI-HUD-ActionBar-Proc-Loop-Flipbook"
 local BORDER_TEX = "Interface\\Buttons\\UI-ActionButton-Border"
@@ -765,10 +766,12 @@ local function HasProcAtlas()
 	return C_Texture and C_Texture.GetAtlasInfo and C_Texture.GetAtlasInfo(PROC_ATLAS) ~= nil
 end
 
-local function GlowLook()
+-- Size, brightness and border width of the glows (the Glow look page); `look` (optional) brings a glow's own size and
+-- brightness ({ scale = percent, bright = 1-3 }), as the Untethered Rage icon's.
+local function GlowLook(look)
 	local db = ns.db
-	local scale = math.max(0.5, (db.glowSoulScale or 140) / 100)
-	local bright = math.max(1, math.min(MAX_BRIGHT, db.glowSoulBright or 2))
+	local scale = math.max(0.5, ((look and look.scale) or db.glowSoulScale or 140) / 100)
+	local bright = math.max(1, math.min(MAX_BRIGHT, (look and look.bright) or db.glowSoulBright or 2))
 	local thick = math.max(1, db.glowSoulThick or 4)
 	return scale, bright, thick
 end
@@ -823,6 +826,13 @@ local function GlowVisual(parent, button)
 	fade:SetToAlpha(0.55)
 	fade:SetDuration(0.45)
 	fade:SetSmoothing("IN_OUT")
+	-- "Flashing border": the same borders, blinking hard and fast.
+	f.flash = f:CreateAnimationGroup()
+	f.flash:SetLooping("BOUNCE")
+	local blink = f.flash:CreateAnimation("Alpha")
+	blink:SetFromAlpha(1)
+	blink:SetToAlpha(0.1)
+	blink:SetDuration(0.25)
 	return f
 end
 
@@ -845,11 +855,24 @@ end
 -- the atlas) and the thick edges.
 local function StyleParts(f, style)
 	local wantsProc = style == "proc" or style == "both"
-	return wantsProc and f.hasAtlas, style == "pulse" or (wantsProc and not f.hasAtlas), style == "frame" or style == "both"
+	return wantsProc and f.hasAtlas, style == "pulse" or style == "flash" or (wantsProc and not f.hasAtlas),
+		style == "frame" or style == "both" or style == "flash"
 end
 
-local function StyleVisual(f, button, style, color)
-	local scale, bright, thick = GlowLook()
+-- The fading animation a style runs on the whole glow, if any: the fast blink for "flash", the slow pulse for the soft
+-- border and the thick border.
+local function FadeGroup(f, style)
+	if style == "flash" then
+		return f.flash
+	end
+	local _, soft = StyleParts(f, style)
+	if soft or style == "frame" then
+		return f.pulse
+	end
+end
+
+local function StyleVisual(f, button, style, color, look)
+	local scale, bright, thick = GlowLook(look)
 	local w, h = button:GetSize()
 	local proc, soft, edges = StyleParts(f, style)
 	local base = proc and 1.4 or 1.8
@@ -880,29 +903,44 @@ local function StyleVisual(f, button, style, color)
 		e:SetShown(edges)
 		e:SetVertexColor(r, g, b, 1)
 	end
-	if soft or style == "frame" then
-		if not f.pulse:IsPlaying() then
-			f.pulse:Play()
+	local fade = FadeGroup(f, style)
+	for _, group in ipairs({ f.pulse, f.flash }) do
+		if group == fade then
+			if not group:IsPlaying() then
+				group:Play()
+			end
+		else
+			group:Stop()
 		end
-	else
-		f.pulse:Stop()
 	end
 end
 
 -- The animation groups StyleVisual starts for `style` (the same tests), for an engine button that runs them itself.
-local function VisualGroups(f, style)
-	local proc, soft = StyleParts(f, style)
-	local _, bright = GlowLook()
+local function VisualGroups(f, style, look)
+	local proc = StyleParts(f, style)
+	local _, bright = GlowLook(look)
 	local groups = {}
 	for i = 1, bright do
 		if proc and f.procs[i].anim then
 			groups[#groups + 1] = f.procs[i].anim
 		end
 	end
-	if soft or style == "frame" then
-		groups[#groups + 1] = f.pulse
-	end
+	groups[#groups + 1] = FadeGroup(f, style)
 	return groups
+end
+
+-- Hands a glow's animation groups to the engine's button, which starts them each time it shows the buff and stops them
+-- when it hides it. A client without the call keeps them running here instead (the glow still shows only with the buff,
+-- as it is inside that button). Notes the count on `slot` for the debug lines.
+local function HandOverGroups(slot, engineButton, groups)
+	slot.groups = #groups
+	for _, group in ipairs(groups) do
+		group:Stop()
+		if not (engineButton.AddAuraShownAnimation and pcall(engineButton.AddAuraShownAnimation, engineButton, group)) then
+			group:Play()
+			slot.unbound = true
+		end
+	end
 end
 
 -- Styles a glow under `vfClip` (refused in combat once the clip follows the engine's stack text, see above): out of
@@ -1548,12 +1586,15 @@ end
 --    while the engine makes it, so the look is baked in: a new look (style, colour, glow size, the bar button's size) gets
 --    a new container, out of combat, once the look has held for REBUILD_DELAY (a colour dragged in the picker would
 --    otherwise make one per step).
+--  * A glow around the icon (asked for 2026-12-16, with a choice of looks to pick from): made inside the icon's own
+--    engine button the same way, so it shows exactly with the icon. Its look is baked in too: the icon is rebuilt for a
+--    new one. While previewing, a copy of ours shows the look as it is changed.
 -- Any Demon Hunter spec: without the buff the engine shows nothing.
 
 local UNTETHERED_RAGE = 1270476
 local UR_DECIMALS, UR_LOW = 3, 3 -- the time shows tenths, in red, below 3 seconds
 local PREVIEW_UR_TIME = "8"
-local urFrame, urUnlockBg, urEmpty, urPreview, urPreviewIcon, urPreviewTime
+local urFrame, urUnlockBg, urEmpty, urPreview, urPreviewIcon, urPreviewTime, urPreviewGlow
 local urActive, urPending, urError
 local urBuilt = {}
 
@@ -1571,9 +1612,23 @@ local function UrTexture()
 	return C_Spell.GetSpellTexture(UNTETHERED_RAGE) or C_Spell.GetSpellTexture(METAMORPHOSIS_IDS[1]) or FALLBACK_ICON
 end
 
+-- The icon glow's own size and brightness (GlowLook's `look`).
+local function UrGlowLook()
+	return { scale = ns.db.urGlowScale, bright = ns.db.urGlowBright }
+end
+
+-- Everything baked into the icon's engine button, so a change can be told apart. The glow's size follows the icon's.
 local function UrSignature()
 	local db = ns.db
-	return table.concat({ db.urSwipe and 1 or 0, db.urShowTimer and 1 or 0, db.urTimerFontSize }, "|")
+	local parts = { db.urSwipe and 1 or 0, db.urShowTimer and 1 or 0, db.urTimerFontSize, db.urGlow and 1 or 0 }
+	if db.urGlow then
+		local c = db.urGlowColor
+		local scale, bright, thick = GlowLook(UrGlowLook())
+		for _, v in ipairs({ tostring(db.urGlowStyle), c.r, c.g, c.b, scale, bright, thick, db.urSize }) do
+			parts[#parts + 1] = v
+		end
+	end
+	return table.concat(parts, "|")
 end
 
 -- Runs once per icon button, in the only window where the engine lets addon code touch it.
@@ -1613,6 +1668,15 @@ local function InitUrButton(entry, button, style)
 	if timer and not (ns.RegisterTimerText and ns.RegisterTimerText(button, timer, UR_DECIMALS, UR_LOW)) then
 		entry.note = "time text refused"
 	end
+
+	-- Over the swipe, under the time text. Sized from our frame: the engine's button has no size of its own yet.
+	if style.glow then
+		local visual = GlowVisual(button, urFrame)
+		visual:SetFrameLevel(cooldown:GetFrameLevel() + 2)
+		StyleVisual(visual, urFrame, style.glowStyle, style.glowColor, style.glowLook)
+		HandOverGroups(entry, button, VisualGroups(visual, style.glowStyle, style.glowLook))
+		entry.glow = true
+	end
 end
 
 local function BuildUr(signature)
@@ -1620,7 +1684,10 @@ local function BuildUr(signature)
 		C_AddOns.LoadAddOn("Blizzard_AuraContainer")
 	end
 	local db = ns.db
-	local style = { swipe = db.urSwipe, showTimer = db.urShowTimer, timerFontSize = db.urTimerFontSize }
+	local c = db.urGlowColor
+	-- Copies: the engine may make its button later, after another change.
+	local style = { swipe = db.urSwipe, showTimer = db.urShowTimer, timerFontSize = db.urTimerFontSize, glow = db.urGlow,
+		glowStyle = db.urGlowStyle, glowColor = { r = c.r, g = c.g, b = c.b }, glowLook = UrGlowLook() }
 	local entry = { signature = signature }
 	local ok, err = pcall(function()
 		local container = CreateFrame("AuraContainer", nil, urFrame, "CustomAuraContainerTemplate")
@@ -1699,15 +1766,21 @@ local function ApplyUrIcon()
 	urPreviewTime:SetFont(ns.DEFAULT_FONT, db.urTimerFontSize, "OUTLINE")
 	urPreviewTime:SetShown(db.urShowTimer)
 	urPreview:SetShown(previewing)
+	-- The preview's glow follows every change at once (the real one is rebuilt once a look has held, below).
+	urPreviewGlow:SetShown(previewing and db.urGlow)
+	if previewing and db.urGlow then
+		StyleVisual(urPreviewGlow, urFrame, db.urGlowStyle, db.urGlowColor, UrGlowLook())
+	end
 
 	local signature = UrSignature()
 	if not urActive then
 		ActivateUr(signature)
-	elseif urActive.signature ~= signature and urPending ~= signature then
+	elseif urActive.signature ~= signature and urPending ~= signature and not InCombatLockdown() then
+		-- Out of combat only: a look changed in combat is built when combat ends (every setting is applied again then).
 		urPending = signature
 		C_Timer.After(REBUILD_DELAY, function()
 			urPending = nil
-			if urFrame:IsShown() and UrSignature() == signature then
+			if urFrame:IsShown() and UrSignature() == signature and not InCombatLockdown() then
 				ActivateUr(signature)
 			end
 		end)
@@ -1737,7 +1810,12 @@ local function InitUrIcon()
 	urPreviewIcon = urPreview:CreateTexture(nil, "ARTWORK")
 	urPreviewIcon:SetAllPoints()
 	urPreviewIcon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
-	urPreviewTime = urPreview:CreateFontString(nil, "OVERLAY")
+	urPreviewGlow = GlowVisual(urPreview, urFrame)
+	urPreviewGlow:SetFrameLevel(urPreview:GetFrameLevel() + 1)
+	local timeCarrier = CreateFrame("Frame", nil, urPreview) -- over the glow, as on the real icon
+	timeCarrier:SetAllPoints()
+	timeCarrier:SetFrameLevel(urPreview:GetFrameLevel() + 3)
+	urPreviewTime = timeCarrier:CreateFontString(nil, "OVERLAY")
 	urPreviewTime:SetFont(ns.DEFAULT_FONT, 18, "OUTLINE")
 	urPreviewTime:SetPoint("CENTER")
 	urPreviewTime:SetText(PREVIEW_UR_TIME)
@@ -1818,17 +1896,7 @@ local function InitAuraGlowButton(slot, live, engineButton, barButton, style, co
 	engineButton:SetIcon(icon)
 	local visual = GlowVisual(engineButton, barButton)
 	StyleVisual(visual, barButton, style, color)
-	-- The button starts the groups each time it shows the buff and stops them when it hides. A client without the call
-	-- keeps them running here instead (the glow still shows only with the buff).
-	local groups = VisualGroups(visual, style)
-	slot.groups = #groups
-	for _, group in ipairs(groups) do
-		group:Stop()
-		if not (engineButton.AddAuraShownAnimation and pcall(engineButton.AddAuraShownAnimation, engineButton, group)) then
-			group:Play()
-			slot.unbound = true
-		end
-	end
+	HandOverGroups(slot, engineButton, VisualGroups(visual, style))
 end
 
 local function BuildAuraGlowSlot(rule, entry, barButton, look)
@@ -1941,6 +2009,10 @@ local function UrDebug(Show)
 		db.urEnabled and "on" or "off", tostring(urFrame ~= nil and urFrame:IsShown()), urActive and "live" or "NOT built",
 		urActive and urActive.signature or "-", tostring(urActive and urActive.button ~= nil or false),
 		tostring((urActive and urActive.note) or urError)))
+	debugOut(("  Untethered Rage icon glow: %s, style %s; on the live button %s, animations handed over %s%s"):format(
+		db.urGlow and "on" or "off", tostring(db.urGlowStyle), tostring(urActive and urActive.glow or false),
+		tostring(urActive and urActive.groups or 0),
+		urActive and urActive.unbound and " (the client refused them: played by us)" or ""))
 	for _, rule in ipairs(AURA_GLOWS) do
 		debugOut(("  %s glow on %s: %s, style %s, buffs %s"):format(rule.name, rule.spellName,
 			db[rule.on] and "on" or "off", tostring(db[rule.style]), table.concat(rule.auras(db), ", ")))

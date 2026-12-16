@@ -256,6 +256,12 @@ none of them is read by Lua:
   is built inside the engine's own button for the buff, so the engine shows it exactly while the buff is up, and its
   animations are handed to that button (`AddAuraShownAnimation`), which plays them only then. That button refuses addon
   code once made, so a new look builds a new one, out of combat.
+  The **icon glows too** while you have the buff (on by default): style, colour, its own size and brightness (the bar
+  glows' size and brightness are on the Glow look page; the thick border width is shared). It is made inside the icon's
+  engine button the same way, so it shows exactly with the icon. With the settings window open, a preview icon shows
+  the look as you change it; the live icon takes a new look half a second after the last change, out of combat.
+- **Glow styles** (every Vengeance glow): Blizzard proc, pulsing border, thick border, proc + thick border, and
+  flashing border (the soft and thick borders blinking hard, four times a second).
 - **Felfire Fist** (own sidebar entry): with this talent Infernal Strike places a Sigil of Flame where you land, out of
   combat or within 5 s of entering combat, and **Infernal Strike glows** on your bars while the Felfire Fist buff is on
   you (orange proc by default), built the same way as the Untethered Rage glow. The talent shows as two buffs (combat

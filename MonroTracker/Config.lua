@@ -1287,7 +1287,7 @@ end
 
 local function BuildGlowLookPage()
 	local page = Page("glowlook", "Glow look",
-		"How big and bright the Spirit Bomb, Soul Cleave, Voidfall, Metamorphosis, Untethered Rage and Felfire Fist glows are. Open this window to see every glow lit on your bars while you change them.")
+		"How big and bright the Spirit Bomb, Soul Cleave, Voidfall, Metamorphosis, Untethered Rage and Felfire Fist glows on your bars are (the Untethered Rage icon's own glow has its size and brightness on its page). Open this window to see every glow lit on your bars while you change them.")
 	local p = Panel(page, "Look of all Vengeance glows")
 	p:SetPoint("TOPLEFT", 0, PAGE_TOP)
 	p:SetPoint("TOPRIGHT", 0, PAGE_TOP)
@@ -1313,15 +1313,28 @@ end
 
 local function BuildUntetheredPage()
 	local page = Page("untethered", "Untethered Rage",
-		"Untethered Rage makes your next Metamorphosis free for 12 seconds. An icon with the time left while you have it, and a glow on Metamorphosis on your action bars. The game itself shows both, so they work in combat.")
-	local c = FeaturePanel(page, "urEnabled", "Show the Untethered Rage icon", 240)
+		"Untethered Rage makes your next Metamorphosis free for 12 seconds. An icon with the time left and a glow around it while you have it, and a glow on Metamorphosis on your action bars. The game itself shows them, so they work in combat. Open this window to see the icon's glow while you pick its look.")
+	local c = FeaturePanel(page, "urEnabled", "Show the Untethered Rage icon", 310)
 	local COL2 = 215
+	-- Two sliders to a row, narrowed so both fit with their values.
+	local function PairedSlider(key, label, x, y, minV, maxV)
+		BoundSlider(c, key, label, x, y, minV, maxV)
+		widgets[key]:SetWidth(150)
+	end
 	BoundCheckbox(c, "urShowTimer", "Show the time left", 0, 0)
 	BoundCheckbox(c, "urCombatOnly", "Only show in combat", COL2, 0)
 	BoundCheckbox(c, "urSwipe", "Cooldown swipe", 0, -30)
 	BoundCheckbox(c, "urShowEmpty", "Dim icon while you have none", COL2, -30)
-	BoundSlider(c, "urSize", "Icon size", 0, -70, 20, 128)
-	BoundSlider(c, "urTimerFontSize", "Time text size", 0, -120, 8, 48)
+	PairedSlider("urSize", "Icon size", 0, -70, 20, 128)
+	PairedSlider("urTimerFontSize", "Time text size", COL2, -70, 8, 48)
+
+	BoundCheckbox(c, "urGlow", "Glow around the icon while you have it", 0, -124)
+	GlowStyleDropdown(c, "urGlowStyle", 0, -158)
+	widgets.urGlowColor = ColorSwatch(c, 200, -158, function()
+		return ns.db.urGlowColor
+	end)
+	PairedSlider("urGlowScale", "Glow size (percent)", 0, -198, 100, 250)
+	PairedSlider("urGlowBright", "Glow brightness (1-3)", COL2, -198, 1, 3)
 
 	local g = Panel(page, "Glow Metamorphosis while it is free", function()
 		return ns.db.glowUrEnabled
