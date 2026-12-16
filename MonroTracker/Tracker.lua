@@ -67,6 +67,11 @@ local function Read(spellID)
 		if IsSecret(cur) or IsSecret(max) or IsSecret(start) or IsSecret(dur) then
 			return nil
 		end
+		-- A recharge sped up (haste, for some) runs at chargeModRate: it takes duration / rate, as the bar's swipe shows.
+		local rate = c.chargeModRate
+		if rate ~= nil and not IsSecret(rate) and rate > 0 and dur then
+			dur = dur / rate
+		end
 		return { max = max, cur = cur, start = start or 0, dur = dur or 0 }
 	end
 	local cd = C_Spell.GetSpellCooldown(spellID)
@@ -84,6 +89,10 @@ end
 --   trusted   - the client has shown this cooldown running since the last cast, so a "ready" reading is believed
 --   max, charges, rechargeAt, rechargeDur - the same for a charge ability
 --   castAt    - when the player last cast it; cast - it has been cast (so it is known)
+--   active, activeRestricted, activeSuspect - the last "is a recharge running" reading (see WatchRecharge) and Restricted() then
+--   chainAt, chainUses, chainHidden, chainClean - the recharges running since the last time every charge was back
+--   flipAt    - a recharge started with no cast seen; the cast, if it comes in late, is that same use
+--   hiddenSpends - uses counted from a recharge starting because the cast's spell ID was hidden
 local state = {}
 
 local function GetState(spellID)
@@ -137,15 +146,30 @@ local function Regenerate(s, now)
 	end
 end
 
+-- A charge ability's recharge length, as this character has it now (talents, haste). It replaces the remembered one
+-- rather than keeping the longest: Fiery Brand stayed remembered at 60 s while it recharged in about 44 s or less
+-- (combat log 2026-12-16, two Mythic+ runs), so the addon thought the second charge was still recharging for up to
+-- 16 s after it was back, and the ready glow stayed off.
+local function LearnRecharge(spellID, s, dur, how)
+	dur = math.floor(dur * 10 + 0.5) / 10
+	s.rechargeDur = dur
+	ns.db.cooldownMemory["spell:" .. spellID] = dur
+	if ns.db.rechargeLearned == nil then
+		ns.db.rechargeLearned = {}
+	end
+	ns.db.rechargeLearned[spellID] = { dur = dur, how = how, when = date("%Y-%m-%d %H:%M:%S") }
+end
+
 -- Folds a reading into what the addon believes.
 local function Absorb(spellID, s, r, now)
 	local restricted = Restricted()
 	if r.max then
 		s.max = r.max
 		ns.db.cooldownMemory["charges:" .. spellID] = r.max
-		Remember("spell:" .. spellID, r.dur)
-		if r.dur > 0 then
-			s.rechargeDur = r.dur
+		-- One measured in combat (WatchRecharge) is kept over what the client says: it is what the recharges took.
+		local learned = ns.db.rechargeLearned and ns.db.rechargeLearned[spellID]
+		if r.dur > GCD_THRESHOLD and r.dur ~= s.rechargeDur and not (learned and learned.how == "measured") then
+			LearnRecharge(spellID, s, r.dur, "client")
 		end
 		Regenerate(s, now)
 		-- A reading that shows more charges than the addon counted is not believed while restricted, nor right after a
@@ -177,19 +201,6 @@ local function Absorb(spellID, s, r, now)
 end
 
 local lastError
-
-local function Poll(spellID)
-	local ok, err = pcall(function()
-		local r = Read(spellID)
-		if r then
-			Absorb(spellID, GetState(spellID), r, GetTime())
-		end
-		-- otherwise keep what the addon believes
-	end)
-	if not ok then
-		lastError = err
-	end
-end
 
 -- Same spell, or the same ability under another ID (form-specific versions such as Wild Charge's).
 local function SameSpell(spellID, castID)
@@ -233,6 +244,77 @@ local function CountUse(id, s, now)
 	end
 end
 
+-- Whether a charge ability is recharging is told even while the charges and times are hidden (isActive is not secret;
+-- LibActionButton and CooldownManagerCentered rely on it in combat). Only its changes are acted on, and not one that
+-- comes with combat starting or ending, when the client can report a running cooldown as ready:
+--   it starts - a charge was spent; counted here when no cast of it was seen (its spell ID hidden, as in raid boss
+--               fights), and the cast, if it comes in late, is not counted again
+--   it stops  - every charge is back. The recharges ran back to back meanwhile, one per use, so if no cast was hidden
+--               meanwhile, how long it ran over the uses seen is the recharge length (LearnRecharge). A one-charge
+--               ability counts one use whatever was cast: Metamorphosis can be cast during its recharge for free
+--               (Untethered Rage), which does not add a recharge.
+local function WatchRecharge(spellID, s, now, readable)
+	local c = C_Spell.GetSpellCharges(spellID)
+	local active = c and c.isActive
+	if active == nil or IsSecret(active) then
+		s.active = nil
+		return
+	end
+	local restricted = Restricted()
+	local was, wasRestricted, suspect = s.active, s.activeRestricted, s.activeSuspect
+	s.active, s.activeRestricted = active, restricted
+	local max = s.max or ns.db.cooldownMemory["charges:" .. spellID]
+	if not max or was == nil or was == active then
+		return
+	end
+	s.activeSuspect = nil
+	-- "Not recharging" just as combat starts or ends may be the client hiding a running recharge: not believed, and the
+	-- change back from it is not counted as a use either.
+	if not active and wasRestricted ~= restricted then
+		s.activeSuspect = true
+		return
+	end
+	s.max = max
+	if active then
+		local castSeen = s.castAt ~= nil and now - s.castAt < SAME_USE
+		s.chainAt, s.chainUses, s.chainHidden, s.chainClean = castSeen and s.castAt or now, 1, casts.hidden, castSeen
+		if not castSeen and not readable and not suspect then
+			s.flipAt = now
+			s.hiddenSpends = (s.hiddenSpends or 0) + 1
+			CountUse(spellID, s, now)
+		end
+	else
+		local uses = max == 1 and 1 or (s.chainUses or 0)
+		if s.chainAt and s.chainClean and uses >= 1 and casts.hidden == s.chainHidden then
+			local dur = (now - s.chainAt) / uses
+			if dur > GCD_THRESHOLD * 2 and dur < 600 then
+				LearnRecharge(spellID, s, dur, "measured")
+			end
+		end
+		s.chainAt = nil
+		if not readable then
+			s.charges, s.rechargeAt = max, nil
+		end
+	end
+end
+
+local function Poll(spellID)
+	local ok, err = pcall(function()
+		local s, now = GetState(spellID), GetTime()
+		local r = Read(spellID)
+		if r then
+			Absorb(spellID, s, r, now)
+		end
+		-- otherwise keep what the addon believes, but for what isActive tells
+		if C_Spell.GetSpellCharges then
+			WatchRecharge(spellID, s, now, r ~= nil)
+		end
+	end)
+	if not ok then
+		lastError = err
+	end
+end
+
 -- Every ability whose cooldown the addon follows: the trackers' and the ones set to glow (AbilityGlow.lua), each once.
 local function Watched()
 	local ids, seen = {}, {}
@@ -266,14 +348,24 @@ local function OnCast(castID)
 			local s = GetState(id)
 			local repeated = s.castAt ~= nil and (now - s.castAt < SAME_USE
 				or (s.castID ~= castID and now - s.castAt < SAME_USE_OTHER_ID))
+			-- the recharge starting already counted this use (WatchRecharge saw it before the cast came in)
+			local flipped = not repeated and s.flipAt ~= nil and now - s.flipAt < SAME_USE
 			table.insert(casts.log, ("%s %d %s%s"):format(date("%H:%M:%S"), castID, C_Spell.GetSpellName(castID) or "?",
-				repeated and " (same use, not counted)" or ""))
+				(repeated or flipped) and " (same use, not counted)" or ""))
 			if #casts.log > 6 then
 				table.remove(casts.log, 1)
 			end
 			s.cast = true
-			if not repeated then
+			if flipped then
+				s.flipAt = nil
+				s.hiddenSpends = math.max(0, (s.hiddenSpends or 1) - 1)
 				s.castAt, s.castID = now, castID
+				s.chainClean = s.chainAt ~= nil and s.chainHidden == casts.hidden
+			elseif not repeated then
+				s.castAt, s.castID = now, castID
+				if s.chainAt then
+					s.chainUses = (s.chainUses or 0) + 1
+				end
 				CountUse(id, s, now)
 			end
 		end
@@ -370,6 +462,24 @@ local function AdoptShared()
 		end
 	end
 	return added
+end
+
+-- For /mtr glowdebug: what the addon believes about a charge ability's charges and where its recharge length came from,
+-- or nil for one without charges.
+function ns.ChargeNote(spellID)
+	local s = state[spellID]
+	if not (s and s.max) then
+		return nil
+	end
+	local now = GetTime()
+	Regenerate(s, now)
+	local learned = ns.db.rechargeLearned and ns.db.rechargeLearned[spellID]
+	return ("%s of %d charges%s; recharge %s s (%s); recharging: %s%s"):format(tostring(s.charges or s.max), s.max,
+		s.rechargeAt and (", next in %.0f s"):format(s.rechargeAt - now) or "",
+		tostring(s.rechargeDur or ns.db.cooldownMemory["spell:" .. spellID]),
+		learned and ("%s %s"):format(learned.how, learned.when) or "remembered, not learned yet",
+		s.active == nil and "unknown" or tostring(s.active),
+		(s.hiddenSpends or 0) > 0 and ("; %d uses counted without a cast seen"):format(s.hiddenSpends) or "")
 end
 
 -- "unknown" (not in your spellbook), "cooldown" (no charge / on cooldown) or "ready"; same belief as the trackers use.

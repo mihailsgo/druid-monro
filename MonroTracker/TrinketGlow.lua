@@ -322,6 +322,10 @@ function ns.GlowDebug()
 		end
 		print(("  %d. %s (%d): %s, state %s; buttons: %s"):format(i, C_Spell.GetSpellName(sid) or "?", sid,
 			entry.enabled and "on" or "off", ns.SpellState(sid), #held > 0 and table.concat(held, ", ") or "none found"))
+		local charges = ns.ChargeNote and ns.ChargeNote(sid)
+		if charges then
+			print("     " .. charges)
+		end
 	end
 	ns.UpdateGlows()
 end

@@ -176,6 +176,7 @@ ns.defaults = {
 	urGlowColor = { r = 0.35, g = 1, b = 0.25 },
 	urGlowScale = 140, -- the icon glow's own size, percent of the icon (the bar glows use glowSoulScale)
 	urGlowBright = 2, -- 1-3 stacked copies, brighter
+	urOnlyOnCooldown = true, -- icon and Metamorphosis glow only while Metamorphosis is on cooldown (only then is the cast free)
 	urX = 134,
 	urY = -110,
 	glowUrEnabled = true, -- Metamorphosis glows on the action bars while Untethered Rage is up

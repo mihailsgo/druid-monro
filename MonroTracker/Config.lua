@@ -1313,8 +1313,8 @@ end
 
 local function BuildUntetheredPage()
 	local page = Page("untethered", "Untethered Rage",
-		"Untethered Rage makes your next Metamorphosis free for 12 seconds. An icon with the time left and a glow around it while you have it, and a glow on Metamorphosis on your action bars. The game itself shows them, so they work in combat. Open this window to see the icon's glow while you pick its look.")
-	local c = FeaturePanel(page, "urEnabled", "Show the Untethered Rage icon", 310)
+		"Untethered Rage lets you cast Metamorphosis while it is on cooldown, for 12 seconds. With Metamorphosis ready, a cast is a normal one: it starts the cooldown and uses Untethered Rage up. An icon with the time left and a glow around it, and a glow on Metamorphosis on your action bars. The game itself shows them, so they work in combat. Open this window to see the icon's glow while you pick its look.")
+	local c = FeaturePanel(page, "urEnabled", "Show the Untethered Rage icon", 340)
 	local COL2 = 215
 	-- Two sliders to a row, narrowed so both fit with their values.
 	local function PairedSlider(key, label, x, y, minV, maxV)
@@ -1335,6 +1335,7 @@ local function BuildUntetheredPage()
 	end)
 	PairedSlider("urGlowScale", "Glow size (percent)", 0, -198, 100, 250)
 	PairedSlider("urGlowBright", "Glow brightness (1-3)", COL2, -198, 1, 3)
+	BoundCheckbox(c, "urOnlyOnCooldown", "Only while Metamorphosis is on cooldown (icon and bar glow)", 0, -250)
 
 	local g = Panel(page, "Glow Metamorphosis while it is free", function()
 		return ns.db.glowUrEnabled

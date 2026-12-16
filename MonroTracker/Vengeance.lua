@@ -1304,23 +1304,42 @@ local function ReadyCurve()
 	return metaReadyCurve
 end
 
--- The alpha for "Metamorphosis is off cooldown", or nil to keep the last one (only the global cooldown is running), plus
--- how it was read (for /mtr vengeancedebug). Metamorphosis is a charge spell on current clients (one charge), and a
--- charge spell's recharge is not in its plain cooldown, which stays empty: reading only that kept the glow on with
--- 1:46 of cooldown left (screenshot 2026-12-16). So the charge comes first. The client reports whether a cooldown or
--- recharge is running (isActive) even in combat; failing that it turns the remaining time into an alpha itself (a
--- duration object through a curve, as CooldownManagerCentered does), which is secret: only for SetAlpha.
-local function MetaReadyAlpha()
+local metaCoolingCurve -- the other way round: alpha 0 with no cooldown left, 1 once there is any
+
+local function CoolingCurve()
+	if not metaCoolingCurve then
+		metaCoolingCurve = C_CurveUtil.CreateCurve()
+		metaCoolingCurve:AddPoint(0, 0)
+		metaCoolingCurve:AddPoint(0.001, 1)
+	end
+	return metaCoolingCurve
+end
+
+-- The alpha for "Metamorphosis is off cooldown" (or with `cooling`, "on cooldown"), or nil to keep the last one (only the
+-- global cooldown is running), plus how it was read (for /mtr vengeancedebug). Metamorphosis is a charge spell on current
+-- clients (one charge), and a charge spell's recharge is not in its plain cooldown, which stays empty: reading only that
+-- kept the glow on with 1:46 of cooldown left (screenshot 2026-12-16). So the charge comes first. The client reports
+-- whether a cooldown or recharge is running (isActive) even in combat; failing that it turns the remaining time into an
+-- alpha itself (a duration object through a curve, as CooldownManagerCentered does), which is secret: only for SetAlpha.
+-- Unknown counts as 1 either way (the glow stays as it was before this gate).
+local function MetaReadyAlpha(cooling)
 	local id = METAMORPHOSIS_IDS[1]
+	local curve = cooling and CoolingCurve or ReadyCurve
+	local function Running(active)
+		if cooling then
+			return active and 1 or 0
+		end
+		return active and 0 or 1
+	end
 	local charges = C_Spell.GetSpellCharges and C_Spell.GetSpellCharges(id)
 	if charges then
 		if Readable(charges.isActive) then
-			return charges.isActive and 0 or 1, "recharge"
+			return Running(charges.isActive), "recharge"
 		end
 		if C_Spell.GetSpellChargeDuration and C_CurveUtil and C_CurveUtil.CreateCurve then
 			local duration = C_Spell.GetSpellChargeDuration(id)
 			if duration then
-				return duration:EvaluateRemainingDuration(ReadyCurve()), "recharge time"
+				return duration:EvaluateRemainingDuration(curve()), "recharge time"
 			end
 		end
 		return 1, "recharge unknown"
@@ -1330,12 +1349,12 @@ local function MetaReadyAlpha()
 		return nil, "global cooldown"
 	end
 	if info and Readable(info.isActive) then
-		return info.isActive and 0 or 1, "cooldown"
+		return Running(info.isActive), "cooldown"
 	end
 	if C_Spell.GetSpellCooldownDuration and C_CurveUtil and C_CurveUtil.CreateCurve then
 		local duration = C_Spell.GetSpellCooldownDuration(id)
 		if duration then
-			return duration:EvaluateRemainingDuration(ReadyCurve()), "cooldown time"
+			return duration:EvaluateRemainingDuration(curve()), "cooldown time"
 		end
 	end
 	return 1, "cooldown unknown"
@@ -1575,9 +1594,13 @@ end
 
 -- Untethered Rage: a free Metamorphosis ---------------------------------------------------------------------------------
 --
--- Untethered Rage (1270476) is a 12 s buff that makes your next Metamorphosis free; casting Metamorphosis removes it
--- (combat logs 2026-12-15, the user's Vengeance DH). Like the other buffs it is hidden from addon code in combat, so the
--- engine draws both displays:
+-- Untethered Rage (1270476) is a 12 s buff that lets you cast Metamorphosis while it is on cooldown; casting Metamorphosis
+-- removes it (combat logs 2026-12-15, the user's Vengeance DH). It is free only then: with Metamorphosis ready, a cast is
+-- a normal one, which starts the cooldown and still uses the buff up (reported 2026-12-16: "free meta is showing, i press
+-- it and it cooldowns the initial meta ability"). So by default the icon and the bar glow show only while Metamorphosis
+-- is on cooldown (urOnlyOnCooldown): an addon frame between each of them and its engine container takes the alpha of
+-- MetaReadyAlpha(true), fed ten times a second (FeedUntethered). Like the other buffs it is hidden from addon code in
+-- combat, so the engine draws both displays:
 --  * An icon with the time left, as the Voidfall icon: an aura container on a frame of ours, whose button the engine shows
 --    only while the buff is on you.
 --  * A glow on the Metamorphosis bar buttons. It is made inside the engine's button for the buff, so it shows exactly
@@ -1595,6 +1618,8 @@ local UNTETHERED_RAGE = 1270476
 local UR_DECIMALS, UR_LOW = 3, 3 -- the time shows tenths, in red, below 3 seconds
 local PREVIEW_UR_TIME = "8"
 local urFrame, urUnlockBg, urEmpty, urPreview, urPreviewIcon, urPreviewTime, urPreviewGlow
+local urGate -- holds the icon's engine containers; its alpha is "Metamorphosis on cooldown" (see FeedUntethered)
+local urGateNote -- how that was last read, or why it failed (for /mtr vengeancedebug)
 local urActive, urPending, urError
 local urBuilt = {}
 
@@ -1690,7 +1715,7 @@ local function BuildUr(signature)
 		glowStyle = db.urGlowStyle, glowColor = { r = c.r, g = c.g, b = c.b }, glowLook = UrGlowLook() }
 	local entry = { signature = signature }
 	local ok, err = pcall(function()
-		local container = CreateFrame("AuraContainer", nil, urFrame, "CustomAuraContainerTemplate")
+		local container = CreateFrame("AuraContainer", nil, urGate, "CustomAuraContainerTemplate")
 		container:SetPoint("CENTER", urFrame, "CENTER", 0, 0)
 		container:SetSize(1, 1)
 		container:AddAuraSlot("untetheredrage", "HELPFUL", {
@@ -1803,6 +1828,10 @@ local function InitUrIcon()
 	urEmpty:SetDesaturated(true)
 	urEmpty:SetAlpha(0.35)
 
+	urGate = CreateFrame("Frame", nil, urFrame)
+	urGate:SetAllPoints()
+	urGate:SetFrameLevel(urFrame:GetFrameLevel() + 1)
+
 	urPreview = CreateFrame("Frame", nil, urFrame)
 	urPreview:SetAllPoints()
 	urPreview:SetFrameLevel(urFrame:GetFrameLevel() + 6)
@@ -1826,7 +1855,7 @@ end
 -- Each rule lights the bar buttons of `spells` while one of its buffs (`auras`) is on you. The glow is made inside the
 -- engine's own button for the buff (see the Untethered Rage notes above), so the engine shows it exactly while the buff is
 -- up, in combat too.
---  * Untethered Rage: Metamorphosis is free.
+--  * Untethered Rage: Metamorphosis is free, if it is on cooldown (`gated`: see the Untethered Rage notes above).
 --  * Felfire Fist (talent): Infernal Strike places a Sigil of Flame where you land, out of combat or within 5 s of entering
 --    combat. Two buffs (combat logs 2026-12-15): 1265751 while out of combat (refreshed about every 5 s, so it is up the whole
 --    time between pulls) and 1265759, the 5 s window once combat starts; an Infernal Strike in it removes it and a Sigil of
@@ -1838,7 +1867,7 @@ local INFERNAL_STRIKE = 189110
 
 local AURA_GLOWS = {
 	{ key = "ur", name = "Untethered Rage", spellName = "Metamorphosis", spells = METAMORPHOSIS_IDS, on = "glowUrEnabled",
-		style = "glowUrStyle", color = "glowUrColor",
+		style = "glowUrStyle", color = "glowUrColor", gated = true,
 		auras = function()
 			return { UNTETHERED_RAGE }
 		end },
@@ -1872,7 +1901,9 @@ local function AuraGlowEntry(rule, button)
 	entry.holder = CreateFrame("Frame", nil, button)
 	entry.holder:SetAllPoints(button)
 	entry.holder:SetFrameLevel(button:GetFrameLevel() + 14) -- over the low-Voidfall glow (+12)
-	entry.live = CreateFrame("Frame", nil, entry.holder) -- holds the engine's glow; dark while previewing
+	entry.gate = CreateFrame("Frame", nil, entry.holder) -- a gated rule's condition, as an alpha (FeedUntethered)
+	entry.gate:SetAllPoints(entry.holder)
+	entry.live = CreateFrame("Frame", nil, entry.gate) -- holds the engine's glow; dark while previewing
 	entry.live:SetAllPoints(entry.holder)
 	entry.preview = CreateFrame("Frame", nil, entry.holder)
 	entry.preview:SetAllPoints(entry.holder)
@@ -1994,6 +2025,43 @@ function ns.ApplyUntethered()
 	SyncAuraGlows()
 end
 
+-- Ten times a second: the icon and the gated bar glows get "Metamorphosis on cooldown" as their alpha, or 1 with the
+-- setting off, while previewing, or for a Demon Hunter without it. Each SetAlpha on its own, so one refused call cannot
+-- stop the others.
+local function FeedUntethered()
+	local alpha, how = 1, "off"
+	if ns.db.urOnlyOnCooldown and not ns.IsPreview() and IsDemonHunter() then
+		local ok, value, readHow = pcall(MetaReadyAlpha, true)
+		if not ok then
+			alpha, how = 1, "error: " .. tostring(value)
+		elseif value == nil then
+			alpha, how = nil, readHow -- only the global cooldown: keep the last
+		else
+			alpha, how = value, readHow
+		end
+	end
+	if alpha == nil then
+		return
+	end
+	urGateNote = how
+	if urGate then
+		local ok, err = pcall(urGate.SetAlpha, urGate, alpha)
+		if not ok then
+			urGateNote = how .. "; refused: " .. tostring(err)
+		end
+	end
+	for _, rule in ipairs(AURA_GLOWS) do
+		if rule.gated then
+			for _, entry in pairs(auraGlowEntries[rule.key]) do
+				if entry.on then
+					local ok, err = pcall(entry.gate.SetAlpha, entry.gate, alpha)
+					entry.gateNote = not ok and tostring(err) or nil
+				end
+			end
+		end
+	end
+end
+
 local function AuraState(id)
 	local ok, aura = pcall(C_UnitAuras.GetPlayerAuraBySpellID, id)
 	return not ok and "error" or aura == nil and "not on you (or hidden)" or "ON YOU"
@@ -2009,6 +2077,8 @@ local function UrDebug(Show)
 		db.urEnabled and "on" or "off", tostring(urFrame ~= nil and urFrame:IsShown()), urActive and "live" or "NOT built",
 		urActive and urActive.signature or "-", tostring(urActive and urActive.button ~= nil or false),
 		tostring((urActive and urActive.note) or urError)))
+	debugOut(("  Untethered Rage only while Metamorphosis is on cooldown: %s; gate alpha %s (read from %s)"):format(
+		db.urOnlyOnCooldown and "on" or "off", urGate and Show(Ask(urGate, "GetAlpha")) or "-", tostring(urGateNote)))
 	debugOut(("  Untethered Rage icon glow: %s, style %s; on the live button %s, animations handed over %s%s"):format(
 		db.urGlow and "on" or "off", tostring(db.urGlowStyle), tostring(urActive and urActive.glow or false),
 		tostring(urActive and urActive.groups or 0),
@@ -2021,11 +2091,12 @@ local function UrDebug(Show)
 			if entry.on then
 				n = n + 1
 				local slot = entry.slot
-				debugOut(("    on %s%s: slot %s, engine button made %s, animations handed over %s%s; live alpha %s; problem %s%s"):format(
+				debugOut(("    on %s%s: slot %s, engine button made %s, animations handed over %s%s; live alpha %s%s; problem %s%s"):format(
 					button:GetName() or "?", button:IsVisible() and "" or " (hidden)", slot and slot.container and "built" or "none",
 					tostring(slot and slot.button ~= nil or false), tostring(slot and slot.groups or 0),
 					slot and slot.unbound and " (the client refused them: played by us)" or "", Show(Ask(entry.live, "GetAlpha")),
-					tostring(slot and slot.note), EntryNotes(entry)))
+					rule.gated and (", gate alpha " .. Show(Ask(entry.gate, "GetAlpha"))) or "",
+					tostring(slot and slot.note or entry.gateNote), EntryNotes(entry)))
 			end
 		end
 		if n == 0 then
@@ -2040,6 +2111,7 @@ local function InitSoulGlows()
 	local sync, feed = Guard("fragment glows (setup)", SyncSoulGlows), Guard("fragment glows", FeedSoulGlows)
 	local syncMeta, feedMeta = Guard("Metamorphosis glow (setup)", SyncMetaGlows), Guard("Metamorphosis glow", FeedMetaGlows)
 	local syncAura = Guard("buff glows (Untethered Rage, Felfire Fist)", SyncAuraGlows)
+	local feedUr = Guard("Untethered Rage cooldown gate", FeedUntethered)
 	driver:SetScript("OnUpdate", function(_, dt)
 		elapsed = elapsed + dt
 		glowRefresh = glowRefresh + dt
@@ -2053,6 +2125,7 @@ local function InitSoulGlows()
 			elapsed = 0
 			feed()
 			feedMeta()
+			feedUr()
 		end
 	end)
 end

@@ -58,7 +58,16 @@ reading them there: a successful cast (matched by ID or by name, so form-specifi
 starts the addon's own timer - the longest cooldown seen, or the spell's base cooldown - and charge abilities count their
 charges down and recharge them the same way. Out of combat the client's reading takes over again; in combat only a
 reading that shows the ability still on cooldown is believed, never one that says "ready". Several casts of the same ability within a second (Charge reports two, with different spell
-IDs) count as one use. `/mtr trackerdebug` prints, per tracker, what the client reports, what the addon believes and
+IDs) count as one use.
+
+For a charge ability the client still says in combat whether a recharge is running. When that stops, every charge is
+back, so the addon believes so at once; when it starts with no cast seen (the spell ID hidden, as in raid boss fights),
+that counts as a use. And the time from its start to its stop, divided by the uses seen meanwhile (the recharges run
+back to back), is the recharge length, measured: it replaces the remembered one and is kept between sessions. That is
+what Fiery Brand needed: it was remembered at 60 s but recharged in about 44 s or less in the 2026-12-16 keys (haste),
+so after a brand the addon thought the second charge was still recharging for up to 16 s after it was back, and Fiery
+Brand did not glow. A one-charge ability counts one use per recharge (a free Metamorphosis during it adds none). Out of
+combat the client's recharge length (sped up by its rate) is used until one has been measured. `/mtr trackerdebug` prints, per tracker, what the client reports, what the addon believes and
 the last casts it saw.
 
 ### 4. Ability glow
@@ -249,8 +258,11 @@ none of them is read by Lua:
   refused: "Anchoring disallowed as dependent object would inherit forbidden aspects: UntrustedLayoutScriptExecution");
   in combat the engine's button refuses addon calls (its shown state included), so nothing reads it, and the frames the
   engine content hangs from are placed and shown out of combat only (holders go by alpha in combat).
-- **Untethered Rage** (own sidebar entry; any Demon Hunter spec): the buff (1270476, 12 s) that makes your next
-  Metamorphosis free, removed when you cast it. An engine aura container draws its icon with a swipe and the time left
+- **Untethered Rage** (own sidebar entry; any Demon Hunter spec): the buff (1270476, 12 s) that lets you cast
+  Metamorphosis while it is on cooldown, removed when you cast it. It is free only then: with Metamorphosis ready, the
+  cast is a normal one that starts the cooldown and still uses the buff up. So by default (**Only while Metamorphosis is
+  on cooldown**) the icon and the bar glow show only while Metamorphosis is on cooldown; each hangs from a frame of ours
+  whose alpha is "on cooldown", fed ten times a second from the recharge the client reports in combat. An engine aura container draws its icon with a swipe and the time left
   (tenths and red under 3 s), shown only while you have it (optionally a dim icon otherwise), and **Metamorphosis glows**
   on your action bars meanwhile (style and colour yours, green proc by default; drawn over the low-Voidfall glow). The glow
   is built inside the engine's own button for the buff, so the engine shows it exactly while the buff is up, and its
