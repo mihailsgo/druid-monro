@@ -841,13 +841,17 @@ local function PlaceEdges(f, button, t)
 	right:SetPoint("BOTTOMRIGHT", button, "BOTTOMRIGHT", t, 0)
 end
 
+-- What a style draws on `f`: the proc flipbook (when the client has its atlas), the soft border (pulse, or proc without
+-- the atlas) and the thick edges.
+local function StyleParts(f, style)
+	local wantsProc = style == "proc" or style == "both"
+	return wantsProc and f.hasAtlas, style == "pulse" or (wantsProc and not f.hasAtlas), style == "frame" or style == "both"
+end
+
 local function StyleVisual(f, button, style, color)
 	local scale, bright, thick = GlowLook()
 	local w, h = button:GetSize()
-	local wantsProc = style == "proc" or style == "both"
-	local proc = wantsProc and f.hasAtlas
-	local soft = style == "pulse" or (wantsProc and not f.hasAtlas)
-	local edges = style == "frame" or style == "both"
+	local proc, soft, edges = StyleParts(f, style)
 	local base = proc and 1.4 or 1.8
 	f:SetSize(w * base * scale, h * base * scale)
 	local r, g, b = color.r, color.g, color.b
@@ -883,6 +887,22 @@ local function StyleVisual(f, button, style, color)
 	else
 		f.pulse:Stop()
 	end
+end
+
+-- The animation groups StyleVisual starts for `style` (the same tests), for an engine button that runs them itself.
+local function VisualGroups(f, style)
+	local proc, soft = StyleParts(f, style)
+	local _, bright = GlowLook()
+	local groups = {}
+	for i = 1, bright do
+		if proc and f.procs[i].anim then
+			groups[#groups + 1] = f.procs[i].anim
+		end
+	end
+	if soft or style == "frame" then
+		groups[#groups + 1] = f.pulse
+	end
+	return groups
 end
 
 -- Styles a glow under `vfClip` (refused in combat once the clip follows the engine's stack text, see above): out of
@@ -1247,23 +1267,32 @@ local function MetaEntry(button)
 	return entry
 end
 
+-- A list of spell IDs (with their overrides) and their names, as ns.ButtonsHoldingSpell takes them.
+local function BarSpells(list)
+	local ids, names = {}, {}
+	for _, id in ipairs(list) do
+		ids[id] = true
+		local override = C_Spell.GetOverrideSpell and C_Spell.GetOverrideSpell(id)
+		if override and not (issecretvalue and issecretvalue(override)) then
+			ids[override] = true
+		end
+		local name = C_Spell.GetSpellName(id)
+		if name and not (issecretvalue and issecretvalue(name)) then
+			names[name] = true
+		end
+	end
+	return ids, names
+end
+
+local function MetaSpells()
+	return BarSpells(METAMORPHOSIS_IDS)
+end
+
 local function SyncMetaGlows()
 	local db = ns.db
 	local wanted = {}
 	if db.glowMetaEnabled and (IsVengeance() or ns.IsPreview()) and ns.ButtonsHoldingSpell then
-		local ids, names = {}, {}
-		for _, id in ipairs(METAMORPHOSIS_IDS) do
-			ids[id] = true
-			local override = C_Spell.GetOverrideSpell and C_Spell.GetOverrideSpell(id)
-			if override and not (issecretvalue and issecretvalue(override)) then
-				ids[override] = true
-			end
-			local name = C_Spell.GetSpellName(id)
-			if name and not (issecretvalue and issecretvalue(name)) then
-				names[name] = true
-			end
-		end
-		for _, button in ipairs(ns.ButtonsHoldingSpell(ids, names)) do
+		for _, button in ipairs(ns.ButtonsHoldingSpell(MetaSpells())) do
 			wanted[button] = true
 		end
 	end
@@ -1421,11 +1450,442 @@ local function SoulGlowDebug(Show)
 	end
 end
 
+-- Untethered Rage: a free Metamorphosis ---------------------------------------------------------------------------------
+--
+-- Untethered Rage (1270476) is a 12 s buff that makes your next Metamorphosis free; casting Metamorphosis removes it
+-- (combat logs 2026-12-15, the user's Vengeance DH). Like the other buffs it is hidden from addon code in combat, so the
+-- engine draws both displays:
+--  * An icon with the time left, as the Voidfall icon: an aura container on a frame of ours, whose button the engine shows
+--    only while the buff is on you.
+--  * A glow on the Metamorphosis bar buttons. It is made inside the engine's button for the buff, so it shows exactly
+--    while the buff is up. Its animations are handed to that button (AddAuraShownAnimation, 12.1.5, as on the external
+--    defensives row), which plays them while it shows the buff and stops them after. Addon code may touch the button only
+--    while the engine makes it, so the look is baked in: a new look (style, colour, glow size, the bar button's size) gets
+--    a new container, out of combat, once the look has held for REBUILD_DELAY (a colour dragged in the picker would
+--    otherwise make one per step).
+-- Any Demon Hunter spec: without the buff the engine shows nothing.
+
+local UNTETHERED_RAGE = 1270476
+local UR_DECIMALS, UR_LOW = 3, 3 -- the time shows tenths, in red, below 3 seconds
+local PREVIEW_UR_TIME = "8"
+local urFrame, urUnlockBg, urEmpty, urPreview, urPreviewIcon, urPreviewTime
+local urActive, urPending, urError
+local urBuilt = {}
+
+local function ShowForAnySpec(enabled, combatOnly)
+	if not enabled then
+		return false
+	end
+	if ns.IsPreview() then
+		return true
+	end
+	return IsDemonHunter() and (not combatOnly or ns.InCombat())
+end
+
+local function UrTexture()
+	return C_Spell.GetSpellTexture(UNTETHERED_RAGE) or C_Spell.GetSpellTexture(METAMORPHOSIS_IDS[1]) or FALLBACK_ICON
+end
+
+local function UrSignature()
+	local db = ns.db
+	return table.concat({ db.urSwipe and 1 or 0, db.urShowTimer and 1 or 0, db.urTimerFontSize }, "|")
+end
+
+-- Runs once per icon button, in the only window where the engine lets addon code touch it.
+local function InitUrButton(entry, button, style)
+	entry.button = button
+	button:SetAllPoints(urFrame)
+	pcall(button.SetMouseClickEnabled, button, false)
+	pcall(button.SetMouseMotionEnabled, button, false)
+
+	local icon = button:CreateTexture(nil, "ARTWORK")
+	icon:SetAllPoints(button)
+	icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+
+	-- The cooldown is also the button's duration source, so the time text needs it even with the swipe off.
+	local cooldown = CreateFrame("Cooldown", nil, button, "CooldownFrameTemplate")
+	cooldown:SetAllPoints(button)
+	cooldown:SetReverse(true)
+	cooldown:SetDrawEdge(false)
+	cooldown:SetHideCountdownNumbers(true)
+	if cooldown.SetDrawSwipe then
+		cooldown:SetDrawSwipe(style.swipe)
+	end
+
+	local timer
+	if style.showTimer then
+		local carrier = CreateFrame("Frame", nil, button)
+		carrier:SetAllPoints(button)
+		carrier:SetFrameLevel(cooldown:GetFrameLevel() + 5)
+		carrier:EnableMouse(false)
+		timer = carrier:CreateFontString(nil, "OVERLAY")
+		timer:SetFont(ns.DEFAULT_FONT, style.timerFontSize, "OUTLINE") -- before the engine writes into it
+		timer:SetPoint("CENTER", button, "CENTER", 0, 0)
+	end
+
+	button:SetIcon(icon)
+	button:SetDurationCooldown(cooldown)
+	if timer and not (ns.RegisterTimerText and ns.RegisterTimerText(button, timer, UR_DECIMALS, UR_LOW)) then
+		entry.note = "time text refused"
+	end
+end
+
+local function BuildUr(signature)
+	if not C_AddOns.IsAddOnLoaded("Blizzard_AuraContainer") then
+		C_AddOns.LoadAddOn("Blizzard_AuraContainer")
+	end
+	local db = ns.db
+	local style = { swipe = db.urSwipe, showTimer = db.urShowTimer, timerFontSize = db.urTimerFontSize }
+	local entry = { signature = signature }
+	local ok, err = pcall(function()
+		local container = CreateFrame("AuraContainer", nil, urFrame, "CustomAuraContainerTemplate")
+		container:SetPoint("CENTER", urFrame, "CENTER", 0, 0)
+		container:SetSize(1, 1)
+		container:AddAuraSlot("untetheredrage", "HELPFUL", {
+			candidateFilters = { includeSpellIDs = { [UNTETHERED_RAGE] = true } },
+			initializeFrame = function(button)
+				local okInit, errInit = pcall(InitUrButton, entry, button, style)
+				if not okInit then
+					entry.note = tostring(errInit)
+				end
+			end,
+		})
+		container:SetUnit("player")
+		container:UpdateAllAuras()
+		container:SetFrameLevel(urFrame:GetFrameLevel() + 3)
+		entry.container = container
+	end)
+	if not ok then
+		urError = tostring(err)
+		return nil
+	end
+	urError = nil
+	return entry
+end
+
+-- Shows or hides an icon container only when that changes (it holds engine content, which the client may refuse to show or
+-- hide in combat; a refusal is caught and tried again on the next apply).
+local function ShowUrContainer(entry, on)
+	if entry.shownState ~= on and pcall(entry.container.SetShown, entry.container, on) then
+		entry.shownState = on
+	end
+end
+
+local function ActivateUr(signature)
+	local entry = urBuilt[signature]
+	if not entry then
+		entry = BuildUr(signature)
+		if not entry then
+			return
+		end
+		urBuilt[signature] = entry
+	end
+	if urActive and urActive ~= entry then
+		ShowUrContainer(urActive, false)
+	end
+	urActive = entry
+	ShowUrContainer(entry, not ns.IsPreview())
+end
+
+-- The icon's frame holds an engine container, so in combat it is switched by alpha ("only in combat"); it is shown or
+-- hidden only when the feature is turned on or off, and a refusal of that is caught.
+local function ApplyUrIcon()
+	if not urFrame then
+		return
+	end
+	local db = ns.db
+	urFrame:SetSize(db.urSize, db.urSize)
+	ns.PlaceFrame(urFrame, "urX", "urY")
+	urFrame:EnableMouse(ns.unlocked)
+	urUnlockBg:SetShown(ns.unlocked)
+	local enabled = ShowForAnySpec(db.urEnabled, false)
+	if urFrame:IsShown() ~= enabled then
+		pcall(urFrame.SetShown, urFrame, enabled)
+	end
+	urFrame:SetAlpha(ShowForAnySpec(db.urEnabled, db.urCombatOnly) and 1 or 0)
+	if not enabled then
+		return
+	end
+	local previewing = ns.IsPreview()
+	local tex = UrTexture()
+	urEmpty:SetTexture(tex)
+	urEmpty:SetShown(db.urShowEmpty and not previewing)
+	urPreviewIcon:SetTexture(tex)
+	urPreviewTime:SetFont(ns.DEFAULT_FONT, db.urTimerFontSize, "OUTLINE")
+	urPreviewTime:SetShown(db.urShowTimer)
+	urPreview:SetShown(previewing)
+
+	local signature = UrSignature()
+	if not urActive then
+		ActivateUr(signature)
+	elseif urActive.signature ~= signature and urPending ~= signature then
+		urPending = signature
+		C_Timer.After(REBUILD_DELAY, function()
+			urPending = nil
+			if urFrame:IsShown() and UrSignature() == signature then
+				ActivateUr(signature)
+			end
+		end)
+	end
+	if urActive then
+		ShowUrContainer(urActive, not previewing)
+	end
+end
+
+local function InitUrIcon()
+	urFrame = CreateFrame("Frame", "MonroTrackerUntetheredRage", UIParent)
+	urFrame:SetFrameStrata("MEDIUM")
+	ns.MakeDraggable(urFrame, "urX", "urY")
+	urUnlockBg = UnlockBg(urFrame)
+
+	-- Dim icon under the engine's button: seen while you have no Untethered Rage, covered by the real icon once you do.
+	urEmpty = urFrame:CreateTexture(nil, "ARTWORK")
+	urEmpty:SetAllPoints()
+	urEmpty:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+	urEmpty:SetDesaturated(true)
+	urEmpty:SetAlpha(0.35)
+
+	urPreview = CreateFrame("Frame", nil, urFrame)
+	urPreview:SetAllPoints()
+	urPreview:SetFrameLevel(urFrame:GetFrameLevel() + 6)
+	urPreview:Hide()
+	urPreviewIcon = urPreview:CreateTexture(nil, "ARTWORK")
+	urPreviewIcon:SetAllPoints()
+	urPreviewIcon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+	urPreviewTime = urPreview:CreateFontString(nil, "OVERLAY")
+	urPreviewTime:SetFont(ns.DEFAULT_FONT, 18, "OUTLINE")
+	urPreviewTime:SetPoint("CENTER")
+	urPreviewTime:SetText(PREVIEW_UR_TIME)
+end
+
+-- Glows on a bar spell while a buff is on you --------------------------------------------------------------------------
+--
+-- Each rule lights the bar buttons of `spells` while one of its buffs (`auras`) is on you. The glow is made inside the
+-- engine's own button for the buff (see the Untethered Rage notes above), so the engine shows it exactly while the buff is
+-- up, in combat too.
+--  * Untethered Rage: Metamorphosis is free.
+--  * Felfire Fist (talent): Infernal Strike places a Sigil of Flame where you land, out of combat or within 5 s of entering
+--    combat. Two buffs (combat logs 2026-12-15): 1265751 while out of combat (refreshed about every 5 s, so it is up the whole
+--    time between pulls) and 1265759, the 5 s window once combat starts; an Infernal Strike in it removes it and a Sigil of
+--    Flame is placed without being cast (Sigil of Flame energize at the same moment, its damage when you land). By default
+--    only the combat window glows; glowFfOutOfCombat adds the other buff.
+
+local FELFIRE_FIST_COMBAT, FELFIRE_FIST_IDLE = 1265759, 1265751
+local INFERNAL_STRIKE = 189110
+
+local AURA_GLOWS = {
+	{ key = "ur", name = "Untethered Rage", spellName = "Metamorphosis", spells = METAMORPHOSIS_IDS, on = "glowUrEnabled",
+		style = "glowUrStyle", color = "glowUrColor",
+		auras = function()
+			return { UNTETHERED_RAGE }
+		end },
+	{ key = "ff", name = "Felfire Fist", spellName = "Infernal Strike", spells = { INFERNAL_STRIKE }, on = "glowFfEnabled",
+		style = "glowFfStyle", color = "glowFfColor",
+		auras = function(db)
+			if db.glowFfOutOfCombat then
+				return { FELFIRE_FIST_COMBAT, FELFIRE_FIST_IDLE }
+			end
+			return { FELFIRE_FIST_COMBAT }
+		end },
+}
+local auraGlowEntries = {} -- rule key -> bar button -> entry, see AuraGlowEntry
+for _, rule in ipairs(AURA_GLOWS) do
+	auraGlowEntries[rule.key] = {}
+end
+
+-- Everything that decides a glow's look (the buffs watched included), so a change can be told apart.
+local function AuraGlowLook(rule, button)
+	local db = ns.db
+	local scale, bright, thick = GlowLook()
+	local w, h = button:GetSize()
+	local c = db[rule.color]
+	return table.concat({ table.concat(rule.auras(db), ","), tostring(db[rule.style]), c.r, c.g, c.b, scale, bright, thick,
+		math.floor(w + 0.5), math.floor(h + 0.5) }, "|")
+end
+
+local function AuraGlowEntry(rule, button)
+	local entry = auraGlowEntries[rule.key][button]
+	if entry then
+		return entry
+	end
+	entry = {}
+	entry.holder = CreateFrame("Frame", nil, button)
+	entry.holder:SetAllPoints(button)
+	entry.holder:SetFrameLevel(button:GetFrameLevel() + 14) -- over the low-Voidfall glow (+12)
+	entry.live = CreateFrame("Frame", nil, entry.holder) -- holds the engine's glow; dark while previewing
+	entry.live:SetAllPoints(entry.holder)
+	entry.preview = CreateFrame("Frame", nil, entry.holder)
+	entry.preview:SetAllPoints(entry.holder)
+	entry.preview:SetAlpha(0)
+	entry.previewVisual = GlowVisual(entry.preview, button)
+	auraGlowEntries[rule.key][button] = entry
+	return entry
+end
+
+-- Runs once, in the engine button's creation window: the glow is made and styled, and its animations handed over.
+local function InitAuraGlowButton(slot, live, engineButton, barButton, style, color)
+	slot.button = engineButton
+	engineButton:SetAllPoints(live)
+	pcall(engineButton.SetMouseClickEnabled, engineButton, false)
+	pcall(engineButton.SetMouseMotionEnabled, engineButton, false)
+	-- The engine's button is made for an icon; this one has no size or alpha, so only the glow is seen on the bar.
+	local icon = engineButton:CreateTexture(nil, "BACKGROUND")
+	icon:SetPoint("CENTER")
+	icon:SetSize(1, 1)
+	icon:SetAlpha(0)
+	engineButton:SetIcon(icon)
+	local visual = GlowVisual(engineButton, barButton)
+	StyleVisual(visual, barButton, style, color)
+	-- The button starts the groups each time it shows the buff and stops them when it hides. A client without the call
+	-- keeps them running here instead (the glow still shows only with the buff).
+	local groups = VisualGroups(visual, style)
+	slot.groups = #groups
+	for _, group in ipairs(groups) do
+		group:Stop()
+		if not (engineButton.AddAuraShownAnimation and pcall(engineButton.AddAuraShownAnimation, engineButton, group)) then
+			group:Play()
+			slot.unbound = true
+		end
+	end
+end
+
+local function BuildAuraGlowSlot(rule, entry, barButton, look)
+	if entry.slot and entry.slot.container then
+		entry.slot.container:Hide()
+	end
+	local db = ns.db
+	local style, c = db[rule.style], db[rule.color]
+	local color = { r = c.r, g = c.g, b = c.b } -- a copy: the engine may make its button later, after another change
+	local ids = {}
+	for _, id in ipairs(rule.auras(db)) do
+		ids[id] = true
+	end
+	local slot = { look = look }
+	entry.slot = slot
+	if not C_AddOns.IsAddOnLoaded("Blizzard_AuraContainer") then
+		C_AddOns.LoadAddOn("Blizzard_AuraContainer")
+	end
+	local live = entry.live
+	local ok, err = pcall(function()
+		local container = CreateFrame("AuraContainer", nil, live, "CustomAuraContainerTemplate")
+		container:SetPoint("CENTER", live, "CENTER")
+		container:SetSize(1, 1)
+		container:AddAuraSlot("auraglow" .. rule.key, "HELPFUL", {
+			candidateFilters = { includeSpellIDs = ids },
+			initializeFrame = function(engineButton)
+				local okInit, errInit = pcall(InitAuraGlowButton, slot, live, engineButton, barButton, style, color)
+				if not okInit then
+					slot.note = tostring(errInit)
+				end
+			end,
+		})
+		container:SetUnit("player")
+		container:UpdateAllAuras()
+		slot.container = container
+	end)
+	if not ok then
+		slot.note = tostring(err)
+	end
+end
+
+-- Attaches one rule's glow to the buttons holding its spell and keeps its look.
+local function SyncAuraGlow(rule)
+	local db = ns.db
+	local entries = auraGlowEntries[rule.key]
+	local wanted = {}
+	if db[rule.on] and ns.ButtonsHoldingSpell then
+		for _, button in ipairs(ns.ButtonsHoldingSpell(BarSpells(rule.spells))) do
+			wanted[button] = true
+		end
+	end
+	for button, entry in pairs(entries) do
+		if not wanted[button] and entry.on then
+			ShowHolder(entry, false)
+			entry.on = nil
+		end
+	end
+	local previewing = ns.IsPreview()
+	local now = GetTime()
+	for button in pairs(wanted) do
+		local entry = AuraGlowEntry(rule, button)
+		entry.on = true
+		ShowHolder(entry, true)
+		StyleVisual(entry.previewVisual, button, db[rule.style], db[rule.color])
+		SetSwitch(entry, entry.preview, previewing)
+		SetSwitch(entry, entry.live, not previewing)
+		local look = AuraGlowLook(rule, button)
+		if not InCombatLockdown() and not (entry.slot and entry.slot.look == look) then
+			if entry.wantLook ~= look then
+				entry.wantLook, entry.wantSince = look, now
+			end
+			if not entry.slot or now - entry.wantSince >= REBUILD_DELAY then
+				BuildAuraGlowSlot(rule, entry, button, look)
+			end
+		end
+	end
+end
+
+-- Every rule, twice a second and on every settings change. One rule failing does not hold up the others.
+local function SyncAuraGlows()
+	local firstErr
+	for _, rule in ipairs(AURA_GLOWS) do
+		local ok, err = pcall(SyncAuraGlow, rule)
+		if not ok then
+			firstErr = firstErr or (rule.name .. ": " .. tostring(err))
+		end
+	end
+	if firstErr then
+		error(firstErr, 0)
+	end
+end
+
+function ns.ApplyUntethered()
+	ApplyUrIcon()
+	SyncAuraGlows()
+end
+
+local function AuraState(id)
+	local ok, aura = pcall(C_UnitAuras.GetPlayerAuraBySpellID, id)
+	return not ok and "error" or aura == nil and "not on you (or hidden)" or "ON YOU"
+end
+
+local function UrDebug(Show)
+	local db = ns.db
+	debugOut(("  Untethered Rage %d (%s): %s"):format(UNTETHERED_RAGE, Show(C_Spell.GetSpellName(UNTETHERED_RAGE)),
+		AuraState(UNTETHERED_RAGE)))
+	debugOut(("  Felfire Fist: %d (in combat) %s, %d (out of combat) %s"):format(FELFIRE_FIST_COMBAT,
+		AuraState(FELFIRE_FIST_COMBAT), FELFIRE_FIST_IDLE, AuraState(FELFIRE_FIST_IDLE)))
+	debugOut(("  Untethered Rage icon: %s, shown %s; engine display %s (%s); button %s; problem: %s"):format(
+		db.urEnabled and "on" or "off", tostring(urFrame ~= nil and urFrame:IsShown()), urActive and "live" or "NOT built",
+		urActive and urActive.signature or "-", tostring(urActive and urActive.button ~= nil or false),
+		tostring((urActive and urActive.note) or urError)))
+	for _, rule in ipairs(AURA_GLOWS) do
+		debugOut(("  %s glow on %s: %s, style %s, buffs %s"):format(rule.name, rule.spellName,
+			db[rule.on] and "on" or "off", tostring(db[rule.style]), table.concat(rule.auras(db), ", ")))
+		local n = 0
+		for button, entry in pairs(auraGlowEntries[rule.key]) do
+			if entry.on then
+				n = n + 1
+				local slot = entry.slot
+				debugOut(("    on %s%s: slot %s, engine button made %s, animations handed over %s%s; live alpha %s; problem %s%s"):format(
+					button:GetName() or "?", button:IsVisible() and "" or " (hidden)", slot and slot.container and "built" or "none",
+					tostring(slot and slot.button ~= nil or false), tostring(slot and slot.groups or 0),
+					slot and slot.unbound and " (the client refused them: played by us)" or "", Show(Ask(entry.live, "GetAlpha")),
+					tostring(slot and slot.note), EntryNotes(entry)))
+			end
+		end
+		if n == 0 then
+			debugOut(("    no bar button holds %s (or the glow is off)"):format(rule.spellName))
+		end
+	end
+end
+
 local function InitSoulGlows()
 	local driver = CreateFrame("Frame")
 	local elapsed = 0
 	local sync, feed = Guard("fragment glows (setup)", SyncSoulGlows), Guard("fragment glows", FeedSoulGlows)
 	local syncMeta, feedMeta = Guard("Metamorphosis glow (setup)", SyncMetaGlows), Guard("Metamorphosis glow", FeedMetaGlows)
+	local syncAura = Guard("buff glows (Untethered Rage, Felfire Fist)", SyncAuraGlows)
 	driver:SetScript("OnUpdate", function(_, dt)
 		elapsed = elapsed + dt
 		glowRefresh = glowRefresh + dt
@@ -1433,6 +1893,7 @@ local function InitSoulGlows()
 			glowRefresh = 0
 			sync()
 			syncMeta()
+			syncAura()
 		end
 		if elapsed >= POLL then
 			elapsed = 0
@@ -1462,6 +1923,7 @@ local function SaveGlowSnapshot(why)
 		lines[#lines + 1] = "  Voidfall now: " .. table.concat(auras, ", ")
 		SoulGlowDebug(ShowValue)
 		MetaGlowDebug(ShowValue)
+		UrDebug(ShowValue)
 	end)
 	debugOut = print
 	if not ok then
@@ -1494,6 +1956,7 @@ function ns.ApplyVengeance()
 	ns.ApplySouls()
 	ns.ApplyVoidfall()
 	ns.ApplySoulGlows()
+	ns.ApplyUntethered()
 end
 
 -- /mtr vengeancedebug
@@ -1539,6 +2002,7 @@ function ns.VengeanceDebug()
 	end
 	SoulGlowDebug(Show)
 	MetaGlowDebug(Show)
+	UrDebug(Show)
 	local any = false
 	for _, st in ipairs(guards) do
 		if st.total > 0 then
@@ -1557,6 +2021,7 @@ function ns.InitVengeance()
 	InitFury()
 	InitSouls()
 	InitVoidfall()
+	InitUrIcon()
 	InitSoulGlows()
 	InitGlowSnapshots()
 	local events = CreateFrame("Frame")

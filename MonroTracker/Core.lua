@@ -164,6 +164,22 @@ ns.defaults = {
 	vfCombatOnly = false,
 	vfX = -134,
 	vfY = -110,
+	urEnabled = true, -- Untethered Rage (free Metamorphosis) icon with its time left, drawn by the engine so it works in combat; any DH spec
+	urSize = 44,
+	urSwipe = true, -- cooldown swipe over the icon
+	urShowTimer = true,
+	urTimerFontSize = 18,
+	urShowEmpty = false, -- a dim icon while you have no Untethered Rage
+	urCombatOnly = false,
+	urX = 134,
+	urY = -110,
+	glowUrEnabled = true, -- Metamorphosis glows on the action bars while Untethered Rage is up
+	glowUrStyle = "proc",
+	glowUrColor = { r = 0.35, g = 1, b = 0.25 },
+	glowFfEnabled = true, -- Infernal Strike glows while Felfire Fist would make it place a Sigil of Flame (the 5 s after combat starts)
+	glowFfOutOfCombat = false, -- also out of combat, where Felfire Fist is up the whole time between pulls
+	glowFfStyle = "proc",
+	glowFfColor = { r = 1, g = 0.45, b = 0.1 },
 
 	edEnabled = true, -- row of the external defensives other players put on you, drawn by the engine so it works in combat
 	edSize = 48,
@@ -295,7 +311,7 @@ function ns.PrintHelp()
 	print("  /mtr extdefdebug - show whether the external defensives display is built and what is switched on")
 	print("  /mtr rpdebug - show what the client reports for the runic power bar and its glow")
 	print("  /mtr cpdebug - show what the client reports for the combo point bar")
-	print("  /mtr vengeancedebug - show what the Fury, Soul Fragments and Voidfall displays read (and which Voidfall IDs are on you)")
+	print("  /mtr vengeancedebug - show what the Fury, Soul Fragments, Voidfall, Untethered Rage and Felfire Fist displays read (and which Voidfall IDs are on you)")
 	print("  /mtr energydebug - show what the client reports for the energy bar and where its split line is")
 	print("  /mtr enragelog [clear|on|off] - the enrage panel notes what the client returns in combat; saved on /reload")
 end

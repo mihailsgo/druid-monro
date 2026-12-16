@@ -1273,7 +1273,7 @@ end
 
 local function BuildGlowLookPage()
 	local page = Page("glowlook", "Glow look",
-		"How big and bright the Spirit Bomb, Soul Cleave, Voidfall and Metamorphosis glows are. Open this window to see every glow lit on your bars while you change them.")
+		"How big and bright the Spirit Bomb, Soul Cleave, Voidfall, Metamorphosis, Untethered Rage and Felfire Fist glows are. Open this window to see every glow lit on your bars while you change them.")
 	local p = Panel(page, "Look of all Vengeance glows")
 	p:SetPoint("TOPLEFT", 0, PAGE_TOP)
 	p:SetPoint("TOPRIGHT", 0, PAGE_TOP)
@@ -1295,6 +1295,44 @@ local function BuildVoidfallPage()
 	BoundSlider(c, "vfSize", "Icon size", 0, -70, 20, 128)
 	BoundSlider(c, "vfFontSize", "Stack number size", 0, -120, 10, 72)
 	BoundSlider(c, "vfReadyAt", "Ready at (stacks)", 0, -170, 1, 6)
+end
+
+local function BuildUntetheredPage()
+	local page = Page("untethered", "Untethered Rage",
+		"Untethered Rage makes your next Metamorphosis free for 12 seconds. An icon with the time left while you have it, and a glow on Metamorphosis on your action bars. The game itself shows both, so they work in combat.")
+	local c = FeaturePanel(page, "urEnabled", "Show the Untethered Rage icon", 240)
+	local COL2 = 215
+	BoundCheckbox(c, "urShowTimer", "Show the time left", 0, 0)
+	BoundCheckbox(c, "urCombatOnly", "Only show in combat", COL2, 0)
+	BoundCheckbox(c, "urSwipe", "Cooldown swipe", 0, -30)
+	BoundCheckbox(c, "urShowEmpty", "Dim icon while you have none", COL2, -30)
+	BoundSlider(c, "urSize", "Icon size", 0, -70, 20, 128)
+	BoundSlider(c, "urTimerFontSize", "Time text size", 0, -120, 8, 48)
+
+	local g = Panel(page, "Glow Metamorphosis while it is free", function()
+		return ns.db.glowUrEnabled
+	end, function(v)
+		ns.db.glowUrEnabled = v
+	end)
+	g:SetPoint("TOPLEFT", c:GetParent(), "BOTTOMLEFT", 0, -12)
+	g:SetPoint("TOPRIGHT", c:GetParent(), "BOTTOMRIGHT", 0, -12)
+	g:SetHeight(100)
+	widgets.glowUrEnabled = g.toggle
+	GlowStyleDropdown(g.content, "glowUrStyle", 0, 0)
+	widgets.glowUrColor = ColorSwatch(g.content, 200, 0, function()
+		return ns.db.glowUrColor
+	end)
+end
+
+local function BuildFelfirePage()
+	local page = Page("felfire", "Felfire Fist",
+		"With the Felfire Fist talent, Infernal Strike places a Sigil of Flame where you land if you use it within 5 seconds of entering combat (or out of combat). Infernal Strike glows on your action bars while it would. The game itself shows the glow, so it works in combat.")
+	local c = FeaturePanel(page, "glowFfEnabled", "Glow Infernal Strike while it places a Sigil of Flame", 150)
+	BoundCheckbox(c, "glowFfOutOfCombat", "Also out of combat (then it glows the whole time between pulls)", 0, 0)
+	GlowStyleDropdown(c, "glowFfStyle", 0, -40)
+	widgets.glowFfColor = ColorSwatch(c, 200, -40, function()
+		return ns.db.glowFfColor
+	end)
 end
 
 -- Bone Shield page (Death Knight) ----------------------------------------------
@@ -2018,6 +2056,12 @@ local function BuildMainPanel()
 		Nav("voidfall", "Voidfall", function()
 			return ns.db.vfEnabled
 		end)
+		Nav("untethered", "Untethered Rage", function()
+			return ns.db.urEnabled or ns.db.glowUrEnabled
+		end)
+		Nav("felfire", "Felfire Fist", function()
+			return ns.db.glowFfEnabled
+		end)
 		Nav("soulglow", "Fragment glows", function()
 			return ns.db.glowSoulsEnabled
 		end)
@@ -2080,6 +2124,8 @@ local function BuildMainPanel()
 		SafeBuild(BuildFuryPage, "BuildFuryPage")
 		SafeBuild(BuildSoulFragmentsPage, "BuildSoulFragmentsPage")
 		SafeBuild(BuildVoidfallPage, "BuildVoidfallPage")
+		SafeBuild(BuildUntetheredPage, "BuildUntetheredPage")
+		SafeBuild(BuildFelfirePage, "BuildFelfirePage")
 		SafeBuild(BuildSoulGlowPage, "BuildSoulGlowPage")
 		SafeBuild(BuildMetaGlowPage, "BuildMetaGlowPage")
 		SafeBuild(BuildGlowLookPage, "BuildGlowLookPage")

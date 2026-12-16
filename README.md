@@ -2,7 +2,7 @@
 
 World of Warcraft addon: ability trackers, ability glow, absorb icon, trinket reminders and class helpers (Druid, Death Knight, Vengeance Demon Hunter). Copy the `MonroTracker` folder into `World of Warcraft\_retail_\Interface\AddOns\`.
 
-It also has a runic power bar and a Bone Shield tracker for Death Knights, and Fury, Soul Fragments and Voidfall displays for Vengeance Demon Hunters (see below). It works on other classes too: the Druid-only features (Bear Form text, Moonfire indicator, Rage panel, Enrage panel,
+It also has a runic power bar and a Bone Shield tracker for Death Knights, and Fury, Soul Fragments, Voidfall and Untethered Rage displays for Vengeance Demon Hunters (see below). It works on other classes too: the Druid-only features (Bear Form text, Moonfire indicator, Rage panel, Enrage panel,
 Heart of the Wild reminder and Apex proc) stay off and disappear from the settings window, while the class-independent ones keep
 working - **Ability trackers**, **Ability glow**, the **External defensives** row, the **Absorb shield** icon, the **trinket** voice reminder and action-bar glow, the voice
 selection and the minimap button. (The "Only while Frenzied Regeneration is active" absorb option is Druid-only too.)
@@ -188,7 +188,7 @@ is being built; the button is closed to addon code afterwards.
   for the voice: whether each engine sound is registered, whether Ossuary is talented, the state of the time clock and
   the casts it has learned.
 
-#### Vengeance Demon Hunter: Fury, Soul Fragments, Voidfall
+#### Vengeance Demon Hunter: Fury, Soul Fragments, Voidfall, Untethered Rage
 Demon Hunter only, shown in the sidebar as **Fury bar**, **Soul Fragments** and **Voidfall**, and drawn while you are in the
 Vengeance spec (or always while unlocked or the settings are open). All three numbers are hidden from addons in combat, so
 none of them is read by Lua:
@@ -229,6 +229,18 @@ none of them is read by Lua:
   refused: "Anchoring disallowed as dependent object would inherit forbidden aspects: UntrustedLayoutScriptExecution");
   in combat the engine's button refuses addon calls (its shown state included), so nothing reads it, and the frames the
   engine content hangs from are placed and shown out of combat only (holders go by alpha in combat).
+- **Untethered Rage** (own sidebar entry; any Demon Hunter spec): the buff (1270476, 12 s) that makes your next
+  Metamorphosis free, removed when you cast it. An engine aura container draws its icon with a swipe and the time left
+  (tenths and red under 3 s), shown only while you have it (optionally a dim icon otherwise), and **Metamorphosis glows**
+  on your action bars meanwhile (style and colour yours, green proc by default; drawn over the low-Voidfall glow). The glow
+  is built inside the engine's own button for the buff, so the engine shows it exactly while the buff is up, and its
+  animations are handed to that button (`AddAuraShownAnimation`), which plays them only then. That button refuses addon
+  code once made, so a new look builds a new one, out of combat.
+- **Felfire Fist** (own sidebar entry): with this talent Infernal Strike places a Sigil of Flame where you land, out of
+  combat or within 5 s of entering combat, and **Infernal Strike glows** on your bars while it would (orange proc by
+  default), built the same way as the Untethered Rage glow. The talent shows as two buffs (combat log): 1265751, up the
+  whole time you are out of combat, and 1265759, the 5 s window once combat starts, which an Infernal Strike uses up
+  (the Sigil of Flame appears without being cast). Only the combat window glows unless **Also out of combat** is on.
 - **Glow look**: one page for the size, brightness and thick-border width of every Vengeance glow; styles are Blizzard proc, pulsing border, thick border, or proc + thick border.
 - A part that keeps failing now prints its error once in chat and stops, instead of flooding the game's "large number of errors" warning; `/mtr vengeancedebug` lists the errors.
 - `/mtr vengeancedebug` shows the spec, what each display reads, whether the Voidfall engine display was built, and which of
@@ -412,6 +424,6 @@ unlock/lock, **drag** moves it around the minimap. It can be hidden from the Gen
 | `/mtr bonedebug` | show whether the Bone Shield display was built and what Lua can read of the buff |
 | `/mtr extdefdebug` | show whether the external defensives display was built and which spells are switched on |
 | `/mtr rpdebug` | show what the client reports for the runic power bar and its glow |
-| `/mtr vengeancedebug` | show what the Fury, Soul Fragments and Voidfall displays read and which Voidfall IDs are on you |
+| `/mtr vengeancedebug` | show what the Fury, Soul Fragments, Voidfall, Untethered Rage and Felfire Fist displays read and which Voidfall IDs are on you |
 | `/mtr energydebug` | show what the client reports for the energy bar and where its split line is |
 | `/mtr enragelog [clear\|on\|off]` | the enrage panel's combat diagnostics, saved on `/reload` |
