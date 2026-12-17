@@ -675,10 +675,19 @@ local GLOW_STATUS = {
 	ready = "|cff33ff99ready - glowing|r",
 	cooldown = "|cff999999on cooldown|r",
 	unknown = "|cffffaa00not known|r",
+	cost = "|cff7f9fffready - not enough to cast|r",
 }
 
 local function GlowRowStatus(row, entry)
-	row.status:SetText(entry.enabled and GLOW_STATUS[ns.SpellState(entry.spellID)] or "|cff999999off|r")
+	if not entry.enabled then
+		row.status:SetText("|cff999999off|r")
+		return
+	end
+	local state = ns.SpellState(entry.spellID)
+	if state == "ready" and ns.GlowShortOfCost(entry.spellID) then
+		state = "cost"
+	end
+	row.status:SetText(GLOW_STATUS[state])
 end
 
 local function GetGlowRow(i)
@@ -792,29 +801,35 @@ local function BuildGlowPage()
 		status:SetText("")
 	end)
 
-	local listTop = -56
+	widgets.glowNeedsPower = Checkbox(c, "Only while you can pay its cost (Fury, rage, runic power...)", 0, -56, function()
+		return ns.db.glowNeedsPower
+	end, function(v)
+		ns.db.glowNeedsPower = v
+	end)
+
+	local listTop = -92
 	if ns.IsDeathKnight() then
-		widgets.dkHeartStrikeDecay = Checkbox(c, "Heart Strike: glow while Death and Decay is on you (hits up to 5 targets)", 0, -56,
+		widgets.dkHeartStrikeDecay = Checkbox(c, "Heart Strike: glow while Death and Decay is on you (hits up to 5 targets)", 0, -86,
 			function()
 				return ns.db.dkHeartStrikeDecay
 			end, function(v)
 				ns.db.dkHeartStrikeDecay = v
 			end)
-		listTop = -92
+		listTop = -122
 	elseif ns.IsDemonHunter() then
-		widgets.dhFieryBrandHold = Checkbox(c, "Fiery Brand: no glow while your brand is up (12 s after each cast)", 0, -56,
+		widgets.dhFieryBrandHold = Checkbox(c, "Fiery Brand: no glow while your brand is up (12 s after each cast)", 0, -86,
 			function()
 				return ns.db.dhFieryBrandHold
 			end, function(v)
 				ns.db.dhFieryBrandHold = v
 			end)
-		widgets.dhMetaHold = Checkbox(c, "Metamorphosis: no glow while it is up (10 s after each cast in combat)", 0, -86,
+		widgets.dhMetaHold = Checkbox(c, "Metamorphosis: no glow while it is up (10 s after each cast in combat)", 0, -116,
 			function()
 				return ns.db.dhMetaHold
 			end, function(v)
 				ns.db.dhMetaHold = v
 			end)
-		listTop = -122
+		listTop = -152
 	end
 
 	local scroll = CreateFrame("ScrollFrame", nil, c, "UIPanelScrollFrameTemplate")

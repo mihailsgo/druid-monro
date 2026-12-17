@@ -74,7 +74,8 @@ the last casts it saw.
 Works on every class. The **Ability glow** page keeps a list of abilities for the class you are playing (each class has its
 own list, so an alt of another class starts empty) with no limit on its size. Type a spell name (of a spell you know) or
 spell ID and press Enter to add it; each row has a checkbox to switch that ability off without removing it, and a
-**Remove** button. The status column shows live whether the ability is **ready**, **on cooldown** or **not known**.
+**Remove** button. The status column shows live whether the ability is **ready**, **ready - not enough to cast**, **on
+cooldown** or **not known**.
 
 While an ability can be used, every action-bar button that casts it glows with the same Blizzard proc glow as the trinket,
 and the glow stops while it is on cooldown or out of charges (a charge ability glows while it has at least one charge).
@@ -86,6 +87,12 @@ switch for the whole page.
 Cooldowns are followed exactly like the ability trackers do (the addon's own timer from your casts when the client hides
 cooldowns in combat), and an ability can be in both lists. `/mtr glowdebug` lists, per ability, its state and which
 buttons hold it.
+
+**Only while you can pay its cost** (on by default, every class): an ability that costs something glows only while you
+have enough for it, so Chaos Nova (25 Fury) waits for 25 Fury. The addon asks the client whether the spell is usable,
+which it still answers in combat (ButtonForge and LibActionButton bars colour their buttons by it). If that answer ever
+comes back hidden, the cost is compared with your power when both can be read; when neither can, the cost is not checked
+and the ability glows as it did before. `/mtr glowdebug` shows each ability's cost and which of the two decided it.
 
 **Death Knights** get one built-in rule on this page, **Heart Strike: glow while Death and Decay is on you**: Heart Strike's
 buttons glow while you have the Death and Decay buff (spell 188290, "Heart Strike will hit up to 5 targets") and Heart Strike is

@@ -326,6 +326,9 @@ function ns.GlowDebug()
 		if charges then
 			print("     " .. charges)
 		end
+		if ns.GlowCostNote then
+			print("     " .. ns.GlowCostNote(sid))
+		end
 	end
 	ns.UpdateGlows()
 end
@@ -340,6 +343,12 @@ function ns.InitTrinketGlow()
 	events:RegisterEvent("UPDATE_SHAPESHIFT_FORM")
 	events:RegisterEvent("UPDATE_MACROS")
 	events:SetScript("OnEvent", QueueRescan)
+	-- Gaining or spending the power an ability costs: update at once rather than on the next tick.
+	local usable = CreateFrame("Frame")
+	usable:RegisterEvent("SPELL_UPDATE_USABLE")
+	usable:SetScript("OnEvent", function()
+		ns.UpdateGlows()
+	end)
 	C_Timer.NewTicker(0.25, ns.UpdateGlows)
 	C_Timer.NewTicker(RESCAN_INTERVAL, QueueRescan)
 	QueueRescan()

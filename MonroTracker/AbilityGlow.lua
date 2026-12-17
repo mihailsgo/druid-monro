@@ -218,6 +218,106 @@ local function HeartStrikeInDecay()
 	return (ns.InDeathAndDecay())
 end
 
+-- Abilities with a cost glow only while you can pay it (Chaos Nova: 25 Fury, combat log 2026-12-17; the user saw it lit
+-- without the Fury for it). The client still answers C_Spell.IsSpellUsable in combat: ButtonForge, LibActionButton and
+-- EllesmereUI bars test it directly to colour their buttons. If it ever comes back hidden, the cost is compared with your
+-- power when both can be read; when neither can, the cost is not checked and the ability glows as before.
+
+local function CurrentSpell(spellID)
+	local override = C_Spell.GetOverrideSpell and C_Spell.GetOverrideSpell(spellID)
+	if override and not IsSecret(override) then
+		return override
+	end
+	return spellID
+end
+
+-- The spell's costs as { { need, powerType, label } }, or nil when they cannot be read.
+local function Costs(id)
+	if not C_Spell.GetSpellPowerCost then
+		return nil
+	end
+	local ok, costs = pcall(C_Spell.GetSpellPowerCost, id)
+	if not ok or type(costs) ~= "table" then
+		return nil
+	end
+	local list = {}
+	local readable = pcall(function()
+		for _, c in ipairs(costs) do
+			local need = c.minCost or c.cost or 0
+			local needsAura = c.requiredAuraID and c.requiredAuraID ~= 0 and not c.hasRequiredAura
+			if need > 0 and not needsAura then
+				list[#list + 1] = { need = need, powerType = c.type, label = _G[c.name or ""] or c.name or "power" }
+			end
+		end
+	end)
+	return readable and list or nil
+end
+
+-- "25 Fury", "no cost", or nil when the cost cannot be read.
+local function CostText(id)
+	local costs = Costs(id)
+	if not costs then
+		return nil
+	end
+	local parts = {}
+	if not pcall(function()
+		for _, c in ipairs(costs) do
+			parts[#parts + 1] = ("%d %s"):format(c.need, c.label)
+		end
+	end) then
+		return nil
+	end
+	return #parts > 0 and table.concat(parts, " + ") or "no cost"
+end
+
+-- true (can pay) / false (cannot), plus how that was decided.
+local function CanPay(spellID)
+	local id = CurrentSpell(spellID)
+	if C_Spell.IsSpellUsable then
+		local ok, usable, noPower = pcall(C_Spell.IsSpellUsable, id)
+		if ok and not IsSecret(usable) and not IsSecret(noPower) then
+			if noPower then
+				return false, "not enough (the client's usable check)"
+			end
+			return true, "enough (the client's usable check)"
+		end
+	end
+	local costs = Costs(id)
+	if costs then
+		local compared, short = pcall(function()
+			for _, c in ipairs(costs) do
+				if UnitPower("player", c.powerType) < c.need then
+					return true
+				end
+			end
+			return false
+		end)
+		if compared and short == true then
+			return false, "not enough (cost compared with your power)"
+		elseif compared and short == false then
+			return true, "enough (cost compared with your power)"
+		end
+	end
+	return true, "your power is hidden, so the cost is not checked"
+end
+
+-- Ready on its cooldown but held back by the cost check (for the Glow page's status column).
+function ns.GlowShortOfCost(spellID)
+	return ns.db.glowNeedsPower and not (CanPay(spellID))
+end
+
+-- One line for /mtr glowdebug: the cost and whether you can pay it now.
+function ns.GlowCostNote(spellID)
+	local id = CurrentSpell(spellID)
+	local text = CostText(id) or "cost hidden"
+	if text == "no cost" then
+		return "cost: none"
+	end
+	local can, how = CanPay(spellID)
+	return ("cost: %s, %s%s"):format(text, how,
+		ns.db.glowNeedsPower and (can and "" or " - held off") or " (cost check is off)")
+end
+
 local function AddSpell(ids, names, id)
 	ids[id] = true
 	local override = C_Spell.GetOverrideSpell and C_Spell.GetOverrideSpell(id)
@@ -240,7 +340,8 @@ function ns.ReadyGlowSpells()
 	local preview = ns.IsPreview()
 	local ids, names, any = {}, {}, false
 	for _, entry in ipairs(ns.GlowList()) do
-		if entry.enabled and (preview or (ns.SpellState(entry.spellID) == "ready" and not HeldOff(entry.spellID))) then
+		if entry.enabled and (preview or (ns.SpellState(entry.spellID) == "ready" and not HeldOff(entry.spellID)
+			and not (db.glowNeedsPower and not CanPay(entry.spellID)))) then
 			any = true
 			AddSpell(ids, names, entry.spellID)
 		end
