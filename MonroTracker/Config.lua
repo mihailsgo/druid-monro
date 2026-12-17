@@ -817,19 +817,25 @@ local function BuildGlowPage()
 			end)
 		listTop = -122
 	elseif ns.IsDemonHunter() then
-		widgets.dhFieryBrandHold = Checkbox(c, "Fiery Brand: no glow while your brand is up (12 s after each cast)", 0, -86,
+		widgets.dhFieryBrandHold = Checkbox(c, "Fiery Brand: no glow while its buff (your defensive) is on you", 0, -86,
 			function()
 				return ns.db.dhFieryBrandHold
 			end, function(v)
 				ns.db.dhFieryBrandHold = v
 			end)
-		widgets.dhMetaHold = Checkbox(c, "Metamorphosis: no glow while it is up (10 s after each cast in combat)", 0, -116,
+		widgets.dhFieryBrandHoldSeconds = Slider(c, "Fiery Brand: seconds without glow after each cast, if the buff can't be followed (the buff lasts 12)",
+			28, -114, 12, 30, 1, function()
+				return ns.db.dhFieryBrandHoldSeconds
+			end, function(v)
+				ns.db.dhFieryBrandHoldSeconds = v
+			end)
+		widgets.dhMetaHold = Checkbox(c, "Metamorphosis: no glow while it is up (10 s after each cast in combat)", 0, -164,
 			function()
 				return ns.db.dhMetaHold
 			end, function(v)
 				ns.db.dhMetaHold = v
 			end)
-		listTop = -152
+		listTop = -200
 	end
 
 	local scroll = CreateFrame("ScrollFrame", nil, c, "UIPanelScrollFrameTemplate")

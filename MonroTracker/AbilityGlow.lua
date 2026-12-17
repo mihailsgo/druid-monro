@@ -53,17 +53,40 @@ local DND_DURATION = 10
 local dndUntil = 0 -- end of the last Death and Decay we cast, for when the client will not show the buff
 local dndAuraSeen = false -- the buff has been readable at least once, so its absence can be believed
 
--- Vengeance Demon Hunter: Fiery Brand does not glow while a brand of ours is up. A second brand on the same enemy restarts
--- it and the time left is lost (combat logs 2026-12-15: recasts at 13:37:17 and 14:57:03, each about 11.5 s into a brand,
--- then lasted 12.5 and 16.9 s, as long as a fresh one), and the Fiery Brand buff on us restarts at 12 s with every brand.
--- That buff is hidden in combat, so each cast holds the glow off for a brand's base 12 s (Charred Flesh can stretch the
--- brand a few seconds more); whenever the buff can be read, it counts too.
+-- Vengeance Demon Hunter: Fiery Brand does not glow while the Fiery Brand buff (207771, the defensive) is on us. A second
+-- brand on the same enemy restarts it and the time left is lost (combat logs 2026-12-15: recasts at 13:37:17 and 14:57:03,
+-- each about 11.5 s into a brand, then lasted 12.5 and 16.9 s, as long as a fresh one), and the buff on us restarts at
+-- 12 s with every brand: a cast, or a Burning Alive spread to the next enemy, one a second while there is one in reach.
+-- What counts is the buff (user, 2026-12-17: "my goal is to track the buff on me because it's my defensive"), not the
+-- brands on enemies, which Charred Flesh keeps up longer (17.5 s at the median in that day's keys, up to 25 s).
+-- The buff is hidden in combat. Two things stand in for it there:
+--  * TrinketGlow.lua's buff gate: an engine aura slot that the client itself fills while the buff is on us closes the
+--    glow of the Fiery Brand buttons. That follows the spreads too (the buff outlived a single cast by 12-30 s in the
+--    2026-12-17 keys, over a minute with recasts), which no timer can.
+--  * The cast clock below: each cast holds the glow off for dhFieryBrandHoldSeconds (12, the buff's own length). It is
+--    what counts where the gate could not be built, and a cast's own 12 s are covered twice over.
+-- Whenever the buff can be read (out of combat), it is believed directly.
 local FIERY_BRAND = 204021
 local FIERY_BRAND_BUFF = 207771
-local BRAND_DURATION = 12
-local brandUntil = 0 -- end of the base duration of the last Fiery Brand we cast
+local DEFAULT_BRAND_HOLD = 12
+local brandUntil = 0 -- end of the hold after the last Fiery Brand we cast
 local brandSource = "cast" -- what started the clock: "cast" or "charge spent"
 local brandCastAt = 0 -- when a cast with a readable spell ID last started it
+local brandStartAt = 0 -- when the clock last started, by either
+
+-- Seconds the glow stays off after each brand (the Glow page's setting).
+local function BrandHold()
+	local s = tonumber(ns.db and ns.db.dhFieryBrandHoldSeconds) or DEFAULT_BRAND_HOLD
+	return math.max(1, s)
+end
+
+local function StartBrandClock(source)
+	local now = GetTime()
+	brandUntil, brandSource, brandStartAt = now + BrandHold(), source, now
+	if source == "cast" then
+		brandCastAt = now
+	end
+end
 
 -- In a raid boss fight the clock never started (screenshot 2026-12-16 13:16:09, The Lost Explorers, heroic: Fiery Brand
 -- lit 5 s after a cast). Boss fights hide more than other combat, most likely the spell ID of our own casts. Whether
@@ -81,7 +104,7 @@ local function WatchBrandCharges()
 	end
 	local now = GetTime()
 	if active and brandRecharging == false and now - brandCastAt > 1 then
-		brandUntil, brandSource = now + BRAND_DURATION, "charge spent"
+		StartBrandClock("charge spent")
 	end
 	brandRecharging = active
 end
@@ -109,7 +132,7 @@ local function OnCast(spellID)
 	if spellID == DND_CAST then
 		dndUntil = GetTime() + DND_DURATION
 	elseif spellID == FIERY_BRAND then
-		brandUntil, brandSource, brandCastAt = GetTime() + BRAND_DURATION, "cast", GetTime()
+		StartBrandClock("cast")
 	elseif spellID == METAMORPHOSIS or spellID == METAMORPHOSIS_SHARED then
 		metaUntil = math.max(metaUntil, GetTime()) + META_FREE_LENGTH
 	end
@@ -166,11 +189,22 @@ function ns.FieryBrandUp()
 			return true, "buff"
 		end
 	end
-	local left = brandUntil - GetTime()
+	local now = GetTime()
+	local left = brandUntil - now
 	if left > 0 then
-		return true, ("%s %.1f s ago"):format(brandSource, BRAND_DURATION - left)
+		return true, ("%s %.1f s ago, held for %.1f s more"):format(brandSource, now - brandStartAt, left)
 	end
 	return false, "no brand of ours"
+end
+
+-- The ability whose bar glow TrinketGlow.lua closes while a buff of ours is up (the client decides, so it works in
+-- combat, where the buff is hidden): { spellID, buffID }, or nil when none should be.
+local BRAND_GATE = { spellID = FIERY_BRAND, buffID = FIERY_BRAND_BUFF }
+function ns.GlowBuffGate()
+	local db = ns.db
+	if db and db.glowEnabled and db.dhFieryBrandHold and ns.IsDemonHunter and ns.IsDemonHunter() then
+		return BRAND_GATE
+	end
 end
 
 -- Abilities held off the glow while their effect is still up (pressing again would only restart it).

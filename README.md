@@ -100,14 +100,24 @@ usable (rune or runic power available). If the client will not show the buff in 
 started by your own Death and Decay cast, so it can stay lit for a moment after you step out of it. `/mtr glowdebug` shows
 which of the two it is using.
 
-**Demon Hunters** get **Fiery Brand: no glow while your brand is up** (on by default): Fiery Brand leaves the glow for 12
-seconds after you cast it (a brand's base length), or while the Fiery Brand buff on you can be read, so the second charge
-is not spent on the same enemy by mistake: a second brand there restarts it and the time it had left is lost (combat logs,
-2026-12-15). The buff is hidden in combat, so the 12 s timer is what counts there; Charred Flesh can keep a brand up a few
-seconds longer. In raid boss fights the spell ID of your own casts can come back hidden, so the timer also starts when
-Fiery Brand starts recharging (a brand from full charges; the client says whether it is recharging even then). A brand
-from your last charge is not seen that way, but then nothing is left to glow until the recharge ends. `/mtr glowdebug`
-shows whether a brand is up and why, and how many of your casts came with the spell ID hidden.
+**Demon Hunters** get **Fiery Brand: no glow while its buff is on you** (on by default). The Fiery Brand buff on you
+(207771) is the defensive; Fiery Brand glows again only once it is gone, so a charge is not spent while it still runs: a
+second brand on the same enemy restarts it and the time it had left is lost (combat logs, 2026-12-15). The buff restarts
+at 12 s with every brand, including each Burning Alive spread to the next enemy (one a second), so in a pack it can stay up
+far longer than one cast: 12-30 s after a single cast in the 2026-12-17 keys, over a minute with recasts.
+
+The buff is hidden from addons in combat, so the client decides: an invisible engine aura slot on you holds the buff, and
+Fiery Brand's glow sits in a frame that the slot's text closes while the buff is there. The glow can come back in the
+buff's last second. If the buff is taken away early (you die, you leave the instance), the frame stays closed until the
+combat ends; once you are out of combat and the buff is gone, it is opened again. Where the client cannot build that slot,
+the glow is held off for a set time after each cast instead (the slider below the option, 12-30 s, default 12, the buff's
+own length), which cannot follow the spreads. Out of combat the buff can be read and is believed directly.
+
+In raid boss fights the spell ID of your own casts can come back hidden, so the timer also starts when Fiery Brand starts
+recharging (a brand from full charges; the client says whether it is recharging even then). `/mtr glowdebug` shows whether
+a brand is up and why, how many of your casts came with the spell ID hidden, and how the buff slot stands on each Fiery
+Brand button (built, buff seen, its text width, any problem the client reported). The same lines are saved in
+`MonroTrackerDB.glowGateDiag` two seconds after each combat and at logout / reload.
 
 They also get **Metamorphosis: no glow while it is up** (on by default): a free Metamorphosis (Untethered Rage) does not
 start the cooldown, so without this Metamorphosis counted as ready and glowed all through it. It leaves the glow while

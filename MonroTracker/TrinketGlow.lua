@@ -180,6 +180,36 @@ local function GlowingItem()
 	return nil, ("on cooldown, %.0fs left"):format(start + duration - GetTime())
 end
 
+-- The glow's look, drawn over all of `f`: its texture, its looping animation, and how much larger than the button it is.
+local function GlowArt(f)
+	local tex = f:CreateTexture(nil, "OVERLAY")
+	tex:SetAllPoints()
+	local anim = tex:CreateAnimationGroup()
+	local scale
+	if HasProcAtlas() then
+		-- Blizzard-style spell-alert flipbook, as on procced spells.
+		tex:SetAtlas(PROC_ATLAS)
+		scale = 1.4
+		anim:SetLooping("REPEAT")
+		local flip = anim:CreateAnimation("FlipBook")
+		flip:SetFlipBookRows(6)
+		flip:SetFlipBookColumns(5)
+		flip:SetFlipBookFrames(30)
+		flip:SetDuration(1)
+	else
+		tex:SetTexture("Interface\\Buttons\\UI-ActionButton-Border")
+		tex:SetBlendMode("ADD")
+		scale = 1.8
+		anim:SetLooping("BOUNCE")
+		local fade = anim:CreateAnimation("Alpha")
+		fade:SetFromAlpha(1)
+		fade:SetToAlpha(0.25)
+		fade:SetDuration(0.5)
+		fade:SetSmoothing("IN_OUT")
+	end
+	return tex, anim, scale
+end
+
 local function GetGlow(button)
 	local g = glows[button]
 	if g then
@@ -188,30 +218,7 @@ local function GetGlow(button)
 	g = CreateFrame("Frame", nil, button)
 	g:SetPoint("CENTER")
 	g:SetFrameLevel(button:GetFrameLevel() + 10)
-	g.tex = g:CreateTexture(nil, "OVERLAY")
-	g.tex:SetAllPoints()
-	g.anim = g.tex:CreateAnimationGroup()
-	if HasProcAtlas() then
-		-- Blizzard-style spell-alert flipbook, as on procced spells.
-		g.tex:SetAtlas(PROC_ATLAS)
-		g.scale = 1.4
-		g.anim:SetLooping("REPEAT")
-		local flip = g.anim:CreateAnimation("FlipBook")
-		flip:SetFlipBookRows(6)
-		flip:SetFlipBookColumns(5)
-		flip:SetFlipBookFrames(30)
-		flip:SetDuration(1)
-	else
-		g.tex:SetTexture("Interface\\Buttons\\UI-ActionButton-Border")
-		g.tex:SetBlendMode("ADD")
-		g.scale = 1.8
-		g.anim:SetLooping("BOUNCE")
-		local fade = g.anim:CreateAnimation("Alpha")
-		fade:SetFromAlpha(1)
-		fade:SetToAlpha(0.25)
-		fade:SetDuration(0.5)
-		fade:SetSmoothing("IN_OUT")
-	end
+	g.tex, g.anim, g.scale = GlowArt(g)
 	g:Hide()
 	glows[button] = g
 	return g
@@ -258,17 +265,410 @@ function ns.ButtonsHoldingSpell(ids, names)
 	return list
 end
 
+-- Glows the client closes while a buff of ours is up --------------------------------------------------------------------
+--
+-- Fiery Brand's buttons glow only while the Fiery Brand buff (the defensive) is off us; AbilityGlow.lua says why. The buff
+-- is hidden from addon code in combat, so the client decides what is seen, with the pieces of Vengeance.lua's
+-- Metamorphosis glow (whose notes list the engine's rules this follows):
+--  * An engine aura slot on the player holds the buff. Its button's duration text, invisible, goes through a number rule
+--    formatter: one narrow character in the buff's last GATE_LAST second, a long run of letters before that. The text
+--    starts GATE_PAD left of the glow area, along its bottom, so the narrow one ends before the area and the long one
+--    runs far past it.
+--  * The glow lies inside `clip`, a frame that clips its children and reaches from the text's end to GATE_REACH: it
+--    covers the glow area while the text is narrow, and lies far right of it while the text is long. Before the slot has
+--    ever held the buff, the clip covers the area.
+--  * When the buff ends the engine hides its button, and the text keeps its last width. A buff that runs out goes
+--    through its last second on the way (narrow), so the glow can come back; a spread to another enemy restarts it at
+--    12 s (long again). A buff taken away early (death, leaving the instance) leaves the text long, so out of combat,
+--    with the buff readable and gone, the text is set narrow again, or the slot built anew if the client refuses that.
+--  * A frame anchored to the engine's content, and all under it, refuse addon calls in dungeon combat. So `clip` is made
+--    with the layout aspect, its glow is sized and its animation (re)started out of combat only, and on/off goes through
+--    `switch`, a plain frame above it. The glow area, which the engine's text hangs from, is sized out of combat only.
+-- Where the slot cannot be built (no aspect template, no formatter, refused), the plain glow is used, held off by the
+-- cast clock alone.
+
+local GATE_FONT = 32
+local GATE_PAD = 48
+local GATE_NARROW = "."
+local GATE_WIDE = string.rep("W", 80) -- some 2400 wide at GATE_FONT: far past the glow, short of GATE_REACH
+local GATE_REACH = 4000
+local GATE_LAST = 1 -- seconds before the buff ends that the glow may come back
+local GATE_SETTLE = 1.5 -- seconds after combat before the clip's frames take calls again
+local HEAL_EVERY = 2
+local MAX_REBUILDS = 30
+local ASPECT_TEMPLATE = "DisableUntrustedLayoutScriptsTemplate"
+
+local gates = {} -- bar button -> gate entry, see GateEntry
+local lastRestricted = -math.huge
+local lastHeal = -math.huge
+local rebuilds = 0
+
+local function Restricted()
+	if InCombatLockdown() or (UnitAffectingCombat and UnitAffectingCombat("player")) then
+		lastRestricted = GetTime()
+		return true
+	end
+	return GetTime() - lastRestricted < GATE_SETTLE
+end
+
+-- A frame that may anchor to the engine's text (it carries the engine's layout aspect from birth), and whether it got it.
+local function AspectFrame(parent)
+	local known = C_XMLUtil and C_XMLUtil.GetTemplateInfo and C_XMLUtil.GetTemplateInfo(ASPECT_TEMPLATE)
+	if known then
+		local ok, f = pcall(CreateFrame, "Frame", nil, parent, ASPECT_TEMPLATE)
+		if ok and f then
+			return f, true
+		end
+	end
+	return CreateFrame("Frame", nil, parent), false
+end
+
+-- GATE_NARROW under GATE_LAST seconds left, GATE_WIDE from there on.
+local function GateFormatter()
+	if not (C_StringUtil and C_StringUtil.CreateNumericRuleFormatter) then
+		return nil
+	end
+	local R = Enum.NumericRuleFormatRounding
+	local rounding = R and R.Down
+	local f = C_StringUtil.CreateNumericRuleFormatter()
+	local ok = pcall(f.SetBreakpoints, f, {
+		{ threshold = 0, format = GATE_NARROW, rounding = rounding },
+		{ threshold = GATE_LAST, format = GATE_WIDE, rounding = rounding },
+	})
+	return ok and f or nil
+end
+
+-- The clip over the whole glow area (open): before the slot's text exists.
+local function OpenClip(entry)
+	entry.clip:ClearAllPoints()
+	entry.clip:SetPoint("TOPLEFT", entry.area, "TOPLEFT")
+	entry.clip:SetPoint("BOTTOMRIGHT", entry.area, "BOTTOMRIGHT")
+end
+
+-- The clip from the text's end to GATE_REACH: over the area only while the text is narrow. The anchor to the text comes
+-- last: from then on the clip may refuse calls (in dungeon combat), and this can run in combat.
+local function AnchorClip(entry, text)
+	entry.clip:ClearAllPoints()
+	entry.clip:SetPoint("TOPRIGHT", entry.area, "TOPLEFT", GATE_REACH, 0)
+	entry.clip:SetPoint("BOTTOMLEFT", text, "BOTTOMRIGHT")
+end
+
+-- Runs in the engine's creation window, the one moment addon code may dress its button (possibly in combat).
+local function InitGateButton(entry, slot, button, formatter)
+	slot.inits = (slot.inits or 0) + 1
+	slot.button = button
+	button:SetAllPoints(entry.holder)
+	pcall(button.SetMouseClickEnabled, button, false)
+	pcall(button.SetMouseMotionEnabled, button, false)
+	local carrier = CreateFrame("Frame", nil, button)
+	carrier:SetAllPoints(button)
+	carrier:EnableMouse(false)
+	-- The button takes its duration from a registered cooldown (as BoneShield.lua's REFRESH text); this one draws nothing.
+	local cooldown = CreateFrame("Cooldown", nil, button, "CooldownFrameTemplate")
+	cooldown:SetAllPoints(button)
+	cooldown:SetDrawEdge(false)
+	cooldown:SetHideCountdownNumbers(true)
+	if cooldown.SetDrawSwipe then
+		cooldown:SetDrawSwipe(false)
+	end
+	if cooldown.SetDrawBling then
+		cooldown:SetDrawBling(false)
+	end
+	cooldown:SetAlpha(0)
+	button:SetDurationCooldown(cooldown)
+	local text = carrier:CreateFontString(nil, "OVERLAY")
+	text:SetFont(ns.DEFAULT_FONT, GATE_FONT, "") -- before the engine writes into it
+	text:SetWordWrap(false)
+	text:SetJustifyH("LEFT")
+	text:SetAlpha(0)
+	text:SetPoint("BOTTOMLEFT", entry.area, "BOTTOMLEFT", -GATE_PAD, 0)
+	local opts
+	if C_DurationUtil and C_DurationUtil.CreateDurationTextBinding then
+		local binding = C_DurationUtil.CreateDurationTextBinding()
+		binding:SetFormatter(formatter)
+		binding:SetUpdateInterval(0.1)
+		opts = { binding = binding }
+	else
+		opts = { textFormatter = formatter }
+	end
+	button:SetDurationText(text, opts)
+	slot.text = text
+	AnchorClip(entry, text)
+	slot.anchored = true
+end
+
+-- The engine slot that holds the buff for one button. Out of combat only (the callers check). A rebuild leaves the old
+-- container hidden: frames cannot be destroyed.
+local function BuildGateSlot(entry)
+	local old = entry.slot
+	if old and old.container then
+		pcall(old.container.Hide, old.container)
+	end
+	local slot = { builtAt = date and date("%H:%M:%S") }
+	entry.slot = slot
+	local okOpen, errOpen = pcall(OpenClip, entry)
+	if not okOpen then
+		slot.note = "clip reset refused: " .. tostring(errOpen)
+		return
+	end
+	local formatter = GateFormatter()
+	if not formatter then
+		slot.note = "the client has no number rule formatter, or refused the rule"
+		return
+	end
+	local ok, err = pcall(function()
+		if not C_AddOns.IsAddOnLoaded("Blizzard_AuraContainer") then
+			C_AddOns.LoadAddOn("Blizzard_AuraContainer")
+		end
+		local container = CreateFrame("AuraContainer", nil, entry.holder, "CustomAuraContainerTemplate")
+		container:SetPoint("CENTER", entry.holder, "CENTER")
+		container:SetSize(1, 1)
+		container:AddAuraSlot("buffgate", "HELPFUL", {
+			candidateFilters = { includeSpellIDs = { [entry.buffID] = true } },
+			initializeFrame = function(button)
+				local okInit, errInit = pcall(InitGateButton, entry, slot, button, formatter)
+				if not okInit then
+					slot.note = tostring(errInit)
+				end
+			end,
+		})
+		container:SetUnit("player")
+		container:UpdateAllAuras()
+		slot.container = container
+	end)
+	if not ok then
+		slot.note = tostring(err)
+	end
+end
+
+-- The glow area follows the button's size; the engine's text hangs from it, so only out of combat once it exists.
+local function SizeGateArea(entry, button)
+	local w, h = button:GetSize()
+	local key = ("%.1fx%.1f"):format(w or 0, h or 0)
+	if entry.sizeKey == key or (entry.sizeKey and Restricted()) then
+		return
+	end
+	if pcall(entry.area.SetSize, entry.area, (w or 0) * entry.scale, (h or 0) * entry.scale) then
+		entry.sizeKey = key
+	end
+end
+
+local function GateEntry(button, buffID)
+	local entry = gates[button]
+	if entry then
+		return entry
+	end
+	entry = { buffID = buffID }
+	entry.root = CreateFrame("Frame", nil, button)
+	entry.root:SetAllPoints(button)
+	entry.root:SetFrameLevel(button:GetFrameLevel() + 10)
+	entry.area = CreateFrame("Frame", nil, entry.root) -- the glow area; the slot lays its text along it
+	entry.area:SetPoint("CENTER", button, "CENTER")
+	entry.holder = CreateFrame("Frame", nil, entry.root) -- holds the engine container
+	entry.holder:SetAllPoints(button)
+	entry.switch = CreateFrame("Frame", nil, entry.root) -- on/off for everything under `clip`
+	entry.switch:SetAllPoints(entry.root)
+	entry.switch:SetAlpha(0)
+	entry.clip, entry.aspect = AspectFrame(entry.switch)
+	entry.clip:SetClipsChildren(true)
+	entry.glow = CreateFrame("Frame", nil, entry.clip)
+	entry.glow:SetAllPoints(entry.area)
+	entry.tex, entry.anim, entry.scale = GlowArt(entry.glow)
+	entry.anim:Play() -- loops for good: nothing under `clip` may be touched in dungeon combat
+	OpenClip(entry)
+	entry.sizeKey = nil
+	SizeGateArea(entry, button)
+	gates[button] = entry
+	return entry
+end
+
+-- The gate entry for a button, ready to use, or nil (plain glow) plus why.
+local function UsableGate(button, buffID)
+	local entry = GateEntry(button, buffID)
+	if not entry.aspect then
+		return nil, "no layout aspect template on this client"
+	end
+	if not entry.slot and not Restricted() then
+		BuildGateSlot(entry)
+	end
+	local slot = entry.slot
+	if not (slot and slot.container) or slot.note then
+		return nil
+	end
+	return entry
+end
+
+local function SetGateGlow(entry, on)
+	if entry.on ~= on then
+		local ok = pcall(entry.switch.SetAlpha, entry.switch, on and 1 or 0)
+		if ok then
+			entry.on = on
+		end
+	end
+end
+
+-- Spell IDs and names of the abilities gated on a buff now: { ids, names, buffID }, or nil.
+local function GatedSpells()
+	local gate = ns.GlowBuffGate and ns.GlowBuffGate()
+	if not gate then
+		return nil
+	end
+	local ids, names = { [gate.spellID] = true }, {}
+	local override = C_Spell.GetOverrideSpell and C_Spell.GetOverrideSpell(gate.spellID)
+	if override and not IsSecret(override) then
+		ids[override] = true
+	end
+	local name = C_Spell.GetSpellName(gate.spellID)
+	if name and not IsSecret(name) then
+		names[name] = true
+	end
+	return { ids = ids, names = names, buffID = gate.buffID }
+end
+
+-- "absent" / "present" while the buff can be read, else nil (in combat, or auras hidden right now).
+local function ReadBuff(buffID)
+	if Restricted() then
+		return nil
+	end
+	if C_Secrets and C_Secrets.ShouldAurasBeSecret then
+		local ok, hidden = pcall(C_Secrets.ShouldAurasBeSecret)
+		if not ok or IsSecret(hidden) or hidden then
+			return nil
+		end
+	end
+	if not (C_UnitAuras and C_UnitAuras.GetPlayerAuraBySpellID) then
+		return nil
+	end
+	local ok, aura = pcall(C_UnitAuras.GetPlayerAuraBySpellID, buffID)
+	if not ok then
+		return nil
+	end
+	return aura and "present" or "absent"
+end
+
+-- The text's width, or nil when the client will not tell.
+local function TextWidth(text)
+	local ok, w = pcall(text.GetStringWidth, text)
+	if ok and type(w) == "number" and not IsSecret(w) then
+		return w
+	end
+end
+
+-- Out of combat: keeps each gate's glow sized and animated, and with the buff readable and gone, makes sure a buff taken
+-- away early did not leave the text long (the clip shut).
+local function TendGates()
+	if GetTime() - lastHeal < HEAL_EVERY or Restricted() then
+		return
+	end
+	lastHeal = GetTime()
+	for button, entry in pairs(gates) do
+		SizeGateArea(entry, button)
+		local okPlaying, playing = pcall(entry.anim.IsPlaying, entry.anim)
+		if okPlaying and not playing then
+			pcall(entry.anim.Play, entry.anim)
+		end
+		local slot = entry.slot
+		if slot and slot.text and ReadBuff(entry.buffID) == "absent" then
+			local ok, err = pcall(slot.text.SetText, slot.text, GATE_NARROW)
+			if ok then
+				slot.heal = nil
+			else
+				slot.heal = "text refused: " .. tostring(err)
+				local w = TextWidth(slot.text)
+				if (w == nil or w > GATE_PAD) and rebuilds < MAX_REBUILDS then
+					rebuilds = rebuilds + 1
+					BuildGateSlot(entry)
+					entry.slot.heal = ("rebuilt (%d this session): the old text could not be reset"):format(rebuilds)
+				end
+			end
+		end
+	end
+end
+
 function ns.UpdateGlows()
+	Restricted() -- keeps the time combat last held current, for GATE_SETTLE
 	local id = GlowingItem()
 	local ids, names = ns.ReadyGlowSpells()
+	local gated = GatedSpells()
 	for button in pairs(glows) do
 		if not buttonSource[button] then
 			SetGlow(button, false) -- no longer on any bar
 		end
 	end
-	for button in pairs(buttonSource) do
-		SetGlow(button, (id ~= nil and buttonItem[button] == id) or (ids ~= nil and HoldsSpell(button, ids, names)))
+	for button, entry in pairs(gates) do
+		if not buttonSource[button] then
+			SetGateGlow(entry, false)
+		end
 	end
+	for button in pairs(buttonSource) do
+		local isItem = id ~= nil and buttonItem[button] == id
+		local on = isItem or (ids ~= nil and HoldsSpell(button, ids, names))
+		local entry = not isItem and gated and HoldsSpell(button, gated.ids, gated.names) and UsableGate(button, gated.buffID)
+		if entry then
+			SetGlow(button, false)
+			SetGateGlow(entry, on)
+		else
+			if gates[button] then
+				SetGateGlow(gates[button], false)
+			end
+			SetGlow(button, on)
+		end
+	end
+	TendGates()
+end
+
+-- Lines for /mtr glowdebug and the saved snapshot: how each buff gate stands.
+local function GateLines()
+	local lines = {}
+	local gate = ns.GlowBuffGate and ns.GlowBuffGate()
+	local n = 0
+	for _ in pairs(gates) do
+		n = n + 1
+	end
+	lines[#lines + 1] = ("  buff gate: %s; %d button(s) built; buff now: %s; slot rebuilds this session: %d"):format(
+		gate and ("on, spell %d closed while buff %d is on you"):format(gate.spellID, gate.buffID) or "off",
+		n, gate and (ReadBuff(gate.buffID) or "hidden") or "-", rebuilds)
+	for button, entry in pairs(gates) do
+		local slot = entry.slot or {}
+		local width = slot.text and TextWidth(slot.text)
+		local okPlaying, playing = pcall(entry.anim.IsPlaying, entry.anim)
+		lines[#lines + 1] = ("    %s%s: aspect %s; slot %s (built %s), buff seen %d time(s), clip on its text %s; text width %s (narrow < %d = open); glow switch %s, animating %s%s%s"):format(
+			button:GetName() or "?", button:IsVisible() and "" or " (hidden)",
+			entry.aspect and "yes" or "NO", slot.container and "yes" or "none", tostring(slot.builtAt or "-"),
+			slot.inits or 0, tostring(slot.anchored == true),
+			slot.text and (width and ("%.0f"):format(width) or "hidden") or "no text yet", GATE_PAD,
+			entry.on and "on" or "off", okPlaying and tostring(playing) or "refused",
+			slot.note and ("; problem: " .. slot.note) or "", slot.heal and ("; " .. slot.heal) or "")
+	end
+	return lines
+end
+ns.GlowGateLines = GateLines
+
+-- The same lines, kept in MonroTrackerDB.glowGateDiag[why] (two seconds after combat ends, and at logout / reload): the
+-- user reloads often but seldom runs debug commands.
+local function SaveGateLines(why)
+	if not (MonroTrackerDB and next(gates)) then
+		return
+	end
+	local ok, lines = pcall(GateLines)
+	MonroTrackerDB.glowGateDiag = MonroTrackerDB.glowGateDiag or {}
+	MonroTrackerDB.glowGateDiag[why] = { when = date and date("%Y-%m-%d %H:%M:%S"), lines = ok and lines or { tostring(lines) } }
+end
+
+do
+	local f = CreateFrame("Frame")
+	f:RegisterEvent("PLAYER_REGEN_ENABLED")
+	f:RegisterEvent("PLAYER_LOGOUT")
+	f:SetScript("OnEvent", function(_, event)
+		if event == "PLAYER_LOGOUT" then
+			SaveGateLines("logout or reload")
+		else
+			lastRestricted = GetTime()
+			C_Timer.After(2, function()
+				SaveGateLines("after combat")
+			end)
+		end
+	end)
 end
 
 -- /mtr glowdebug: why the trinket and the Glow page's abilities are or are not glowing, and which buttons hold them.
@@ -299,14 +699,17 @@ function ns.GlowDebug()
 			inDecay and "yes" or "no", source))
 	elseif ns.IsDemonHunter() then
 		local up, source = ns.FieryBrandUp()
-		print(("  Fiery Brand held off while a brand is up: %s; brand up: %s (%s)"):format(ns.db.dhFieryBrandHold and "on" or "off",
-			up and "yes" or "no", source))
+		print(("  Fiery Brand held off while a brand is up: %s, %s s after each cast; brand up: %s (%s)"):format(
+			ns.db.dhFieryBrandHold and "on" or "off", tostring(ns.db.dhFieryBrandHoldSeconds), up and "yes" or "no", source))
 		local metaUp, metaSource = ns.MetamorphosisUp()
 		print(("  Metamorphosis held off while it is up: %s; Metamorphosis up: %s (%s)"):format(ns.db.dhMetaHold and "on" or "off",
 			metaUp and "yes" or "no", metaSource))
 		local hidden, seen = ns.HiddenCasts()
 		print(("  your casts since login: %d, %d of them with the spell ID hidden (those cannot start the cast clocks)"):format(
 			seen, hidden))
+		for _, line in ipairs(GateLines()) do
+			print(line)
+		end
 	end
 
 	local list = ns.GlowList()
