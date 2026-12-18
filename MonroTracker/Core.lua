@@ -179,6 +179,24 @@ ns.defaults = {
 	urOnlyOnCooldown = true, -- icon and Metamorphosis glow only while Metamorphosis is on cooldown (only then is the cast free)
 	urX = 134,
 	urY = -110,
+	fbEnabled = true, -- Vengeance: Fiery Brand icon: charges (green spare, yellow last, red none), the next charge, and the time left on its buff (your defensive)
+	fbSize = 56,
+	fbCombatOnly = false,
+	fbCountFontSize = 22, -- the charges, bottom right
+	fbShowTimer = true, -- the buff's time left, in the middle; the game keeps it, so every refresh shows
+	fbTimerFontSize = 24,
+	fbBuffSwipe = false, -- a swipe for the buff's time too (the recharge already has one)
+	fbSwipe = true, -- recharge swipe: dark with no charge left, light with one
+	fbShowRecharge = true, -- seconds until the next charge, top left
+	fbRechargeFontSize = 14,
+	fbDimEmpty = true, -- grey icon and red border while no charge is left
+	fbGlow = true, -- a glow around the icon while the buff is on you
+	fbGlowStyle = "proc", -- one of ns.SOUL_GLOW_STYLES (Vengeance.lua)
+	fbGlowColor = { r = 1, g = 0.55, b = 0.1 },
+	fbGlowScale = 140,
+	fbGlowBright = 2,
+	fbX = -210,
+	fbY = -110,
 	glowUrEnabled = true, -- Metamorphosis glows on the action bars while Untethered Rage is up
 	glowUrStyle = "proc",
 	glowUrColor = { r = 0.35, g = 1, b = 0.25 },

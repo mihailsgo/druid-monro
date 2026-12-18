@@ -1373,6 +1373,36 @@ local function BuildUntetheredPage()
 	end)
 end
 
+local function BuildFieryBrandPage()
+	local page = Page("fierybrand", "Fiery Brand",
+		"A big Fiery Brand icon. The number in the corner is your charges: green with a spare one, yellow on your last, red with none (the icon then turns grey with a red border). The swipe and the small number at the top show when the next charge is back. While the Fiery Brand buff (your defensive) is on you, the icon glows and shows its time left in the middle. The game itself keeps that time, so it follows every change: each Burning Alive spread restarts the buff. Works in combat.")
+	local c = FeaturePanel(page, "fbEnabled", "Show the Fiery Brand icon", 390)
+	local COL2 = 215
+	-- Two sliders to a row, narrowed so both fit with their values.
+	local function PairedSlider(key, label, x, y, minV, maxV)
+		BoundSlider(c, key, label, x, y, minV, maxV)
+		widgets[key]:SetWidth(150)
+	end
+	BoundCheckbox(c, "fbShowTimer", "Show the buff's time left", 0, 0)
+	BoundCheckbox(c, "fbCombatOnly", "Only show in combat", COL2, 0)
+	BoundCheckbox(c, "fbShowRecharge", "Show the next charge's time", 0, -30)
+	BoundCheckbox(c, "fbSwipe", "Recharge swipe", COL2, -30)
+	BoundCheckbox(c, "fbDimEmpty", "Grey icon, red border at 0", 0, -60)
+	BoundCheckbox(c, "fbBuffSwipe", "Swipe for the buff's time", COL2, -60)
+	PairedSlider("fbSize", "Icon size", 0, -100, 24, 128)
+	PairedSlider("fbTimerFontSize", "Buff time text size", COL2, -100, 8, 64)
+	PairedSlider("fbCountFontSize", "Charges text size", 0, -150, 8, 64)
+	PairedSlider("fbRechargeFontSize", "Next charge text size", COL2, -150, 8, 48)
+
+	BoundCheckbox(c, "fbGlow", "Glow around the icon while the buff is on you", 0, -204)
+	GlowStyleDropdown(c, "fbGlowStyle", 0, -238)
+	widgets.fbGlowColor = ColorSwatch(c, 200, -238, function()
+		return ns.db.fbGlowColor
+	end)
+	PairedSlider("fbGlowScale", "Glow size (percent)", 0, -278, 100, 250)
+	PairedSlider("fbGlowBright", "Glow brightness (1-3)", COL2, -278, 1, 3)
+end
+
 local function BuildFelfirePage()
 	local page = Page("felfire", "Felfire Fist",
 		"With the Felfire Fist talent, Infernal Strike places a Sigil of Flame where you land if you use it out of combat or within 5 seconds of entering combat. Infernal Strike glows on your action bars while the Felfire Fist buff is on you. The game itself shows the glow, so it works in combat.")
@@ -2107,6 +2137,9 @@ local function BuildMainPanel()
 		Nav("untethered", "Untethered Rage", function()
 			return ns.db.urEnabled or ns.db.glowUrEnabled
 		end)
+		Nav("fierybrand", "Fiery Brand", function()
+			return ns.db.fbEnabled
+		end)
 		Nav("felfire", "Felfire Fist", function()
 			return ns.db.glowFfEnabled
 		end)
@@ -2173,6 +2206,7 @@ local function BuildMainPanel()
 		SafeBuild(BuildSoulFragmentsPage, "BuildSoulFragmentsPage")
 		SafeBuild(BuildVoidfallPage, "BuildVoidfallPage")
 		SafeBuild(BuildUntetheredPage, "BuildUntetheredPage")
+		SafeBuild(BuildFieryBrandPage, "BuildFieryBrandPage")
 		SafeBuild(BuildFelfirePage, "BuildFelfirePage")
 		SafeBuild(BuildSoulGlowPage, "BuildSoulGlowPage")
 		SafeBuild(BuildMetaGlowPage, "BuildMetaGlowPage")

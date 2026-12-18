@@ -2151,6 +2151,9 @@ local function SaveGlowSnapshot(why)
 		SoulGlowDebug(ShowValue)
 		MetaGlowDebug(ShowValue)
 		UrDebug(ShowValue)
+		if ns.FieryBrandIconDebug then
+			ns.FieryBrandIconDebug(ShowValue, debugOut)
+		end
 	end)
 	debugOut = print
 	if not ok then
@@ -2178,12 +2181,25 @@ end
 
 -- Entry points ---------------------------------------------------------------------------------------------------------
 
+-- Shared with FieryBrand.lua, which loads after this file.
+ns.VengeanceKit = {
+	Guard = Guard,
+	UnlockBg = UnlockBg,
+	GlowVisual = GlowVisual,
+	StyleVisual = StyleVisual,
+	VisualGroups = VisualGroups,
+	HandOverGroups = HandOverGroups,
+}
+
 function ns.ApplyVengeance()
 	ns.ApplyFury()
 	ns.ApplySouls()
 	ns.ApplyVoidfall()
 	ns.ApplySoulGlows()
 	ns.ApplyUntethered()
+	if ns.ApplyFieryBrandIcon then
+		ns.ApplyFieryBrandIcon()
+	end
 end
 
 -- /mtr vengeancedebug
@@ -2230,6 +2246,9 @@ function ns.VengeanceDebug()
 	SoulGlowDebug(Show)
 	MetaGlowDebug(Show)
 	UrDebug(Show)
+	if ns.FieryBrandIconDebug then
+		ns.FieryBrandIconDebug(Show, print)
+	end
 	local any = false
 	for _, st in ipairs(guards) do
 		if st.total > 0 then
@@ -2249,6 +2268,9 @@ function ns.InitVengeance()
 	InitSouls()
 	InitVoidfall()
 	InitUrIcon()
+	if ns.InitFieryBrandIcon then
+		ns.InitFieryBrandIcon()
+	end
 	InitSoulGlows()
 	InitGlowSnapshots()
 	local events = CreateFrame("Frame")

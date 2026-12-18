@@ -2,7 +2,7 @@
 
 World of Warcraft addon: ability trackers, ability glow, absorb icon, trinket reminders and class helpers (Druid, Death Knight, Vengeance Demon Hunter). Copy the `MonroTracker` folder into `World of Warcraft\_retail_\Interface\AddOns\`.
 
-It also has a runic power bar and a Bone Shield tracker for Death Knights, and Fury, Soul Fragments, Voidfall and Untethered Rage displays for Vengeance Demon Hunters (see below). It works on other classes too: the Druid-only features (Bear Form text, Moonfire indicator, Rage panel, Enrage panel,
+It also has a runic power bar and a Bone Shield tracker for Death Knights, and Fury, Soul Fragments, Voidfall, Untethered Rage and Fiery Brand displays for Vengeance Demon Hunters (see below). It works on other classes too: the Druid-only features (Bear Form text, Moonfire indicator, Rage panel, Enrage panel,
 Heart of the Wild reminder and Apex proc) stay off and disappear from the settings window, while the class-independent ones keep
 working - **Ability trackers**, **Ability glow**, the **External defensives** row, the **Absorb shield** icon, the **trinket** voice reminder and action-bar glow, the voice
 selection and the minimap button. (The "Only while Frenzied Regeneration is active" absorb option is Druid-only too.)
@@ -228,7 +228,7 @@ is being built; the button is closed to addon code afterwards.
   for the voice: whether each engine sound is registered, whether Ossuary is talented, the state of the time clock and
   the casts it has learned.
 
-#### Vengeance Demon Hunter: Fury, Soul Fragments, Voidfall, Untethered Rage
+#### Vengeance Demon Hunter: Fury, Soul Fragments, Voidfall, Untethered Rage, Fiery Brand
 Demon Hunter only, shown in the sidebar as **Fury bar**, **Soul Fragments** and **Voidfall**, and drawn while you are in the
 Vengeance spec (or always while unlocked or the settings are open). All three numbers are hidden from addons in combat, so
 none of them is read by Lua:
@@ -289,6 +289,22 @@ none of them is read by Lua:
   glows' size and brightness are on the Glow look page; the thick border width is shared). It is made inside the icon's
   engine button the same way, so it shows exactly with the icon. With the settings window open, a preview icon shows
   the look as you change it; the live icon takes a new look half a second after the last change, out of combat.
+- **Fiery Brand** (own sidebar entry, Vengeance): a big icon (56 px by default, drag it with the frames unlocked) that answers
+  three questions at a glance: can I press it, is there a spare charge, and how long does the brand I pressed still protect me.
+  - **Charges**, bottom right: green with a spare one (both charges), yellow on your last, red with none. With no charge
+    left the icon also turns grey with a red border. In combat the client hides the count, but not whether a recharge
+    runs or whether the spell is on cooldown, so it is worked out from those: no recharge = both in hand, on cooldown
+    past the global cooldown = none, otherwise one (as EllesmereUI's Fire Blast bar does). The addon's own count of
+    casts and recharges can also say "none", in case the client never shows the cooldown for a charge spell.
+  - **Next charge**: a swipe (dark with none left, light with one in hand) and the seconds left, top left. Both come
+    from the client's own recharge timer, which it evaluates itself in combat.
+  - **The brand you pressed**: while the Fiery Brand buff (207771, your defensive) is on you, the icon glows (orange
+    proc by default; style, colour, size, brightness yours) and shows the buff's time left in the middle, tenths and red
+    under 3 s. An engine aura container draws both, as for Untethered Rage, so it works in combat and follows every
+    change to the buff: each Burning Alive spread restarts it at 12 s. Optional swipe for the buff's time.
+  - Text sizes, the swipe, the next-charge time and "only in combat" are on its page. `/mtr vengeancedebug` prints how
+    the count was told (read, no recharge, on cooldown, by the addon's count), how often it went to 0 by each, and the
+    buff's engine display; the same lines are saved in `MonroTrackerDB.vengeanceDiag` after each combat.
 - **Glow styles** (every Vengeance glow): Blizzard proc, pulsing border, thick border, proc + thick border, and
   flashing border (the soft and thick borders blinking hard, four times a second).
 - **Felfire Fist** (own sidebar entry): with this talent Infernal Strike places a Sigil of Flame where you land, out of
@@ -480,6 +496,6 @@ unlock/lock, **drag** moves it around the minimap. It can be hidden from the Gen
 | `/mtr bonedebug` | show whether the Bone Shield display was built and what Lua can read of the buff |
 | `/mtr extdefdebug` | show whether the external defensives display was built and which spells are switched on |
 | `/mtr rpdebug` | show what the client reports for the runic power bar and its glow |
-| `/mtr vengeancedebug` | show what the Fury, Soul Fragments, Voidfall, Untethered Rage and Felfire Fist displays read and which Voidfall IDs are on you |
+| `/mtr vengeancedebug` | show what the Fury, Soul Fragments, Voidfall, Untethered Rage, Fiery Brand and Felfire Fist displays read and which Voidfall IDs are on you |
 | `/mtr energydebug` | show what the client reports for the energy bar and where its split line is |
 | `/mtr enragelog [clear\|on\|off]` | the enrage panel's combat diagnostics, saved on `/reload` |

@@ -315,7 +315,8 @@ local function Poll(spellID)
 	end
 end
 
--- Every ability whose cooldown the addon follows: the trackers' and the ones set to glow (AbilityGlow.lua), each once.
+-- Every ability whose cooldown the addon follows: the trackers', the ones set to glow (AbilityGlow.lua) and the ones
+-- an icon counts charges of (ns.ExtraWatchedSpells: the Fiery Brand icon), each once.
 local function Watched()
 	local ids, seen = {}, {}
 	for _, t in ipairs(ns.TrackerList()) do
@@ -324,8 +325,8 @@ local function Watched()
 			ids[#ids + 1] = t.spellID
 		end
 	end
-	if ns.GlowSpellIDs then
-		for _, id in ipairs(ns.GlowSpellIDs()) do
+	for _, source in ipairs({ ns.GlowSpellIDs or false, ns.ExtraWatchedSpells or false }) do
+		for _, id in ipairs(source and source() or {}) do
 			if not seen[id] then
 				seen[id] = true
 				ids[#ids + 1] = id
