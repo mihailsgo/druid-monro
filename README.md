@@ -70,6 +70,13 @@ Brand did not glow. A one-charge ability counts one use per recharge (a free Met
 combat the client's recharge length (sped up by its rate) is used until one has been measured. `/mtr trackerdebug` prints, per tracker, what the client reports, what the addon believes and
 the last casts it saw.
 
+Since 2026-12-24 the client's "on cooldown" flag counts for charge abilities too: it is on only with no charge left, so
+while it is on the ability is not ready, whatever was counted. Before, the use of the last charge could be missed if its
+spell ID was hidden (the recharge was already running, so nothing was seen to start), and Fiery Brand's bar button could
+stay lit with no charge. When the flag goes off, one charge has just come back. A recharge said to have stopped while
+the flag is still on is not believed. `/mtr glowdebug` shows the flag, how often it corrected the count, and how many of
+your casts had a hidden spell ID.
+
 ### 4. Ability glow
 Works on every class. The **Ability glow** page keeps a list of abilities for the class you are playing (each class has its
 own list, so an alt of another class starts empty) with no limit on its size. Type a spell name (of a spell you know) or
