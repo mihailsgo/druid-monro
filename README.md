@@ -261,11 +261,15 @@ none of them is read by Lua:
 - **Metamorphosis glow**: Metamorphosis glows while you have no Voidfall or at most 1 stack (the stacks, from 1 to 5, the
   style and the colour are yours to choose). It is an inverse clip: open while the engine stack text is the narrow one,
   which is the case at low stacks, before any Voidfall has been seen, and after Voidfall drops (its last count is 1).
-  It stays off while **Metamorphosis is already up or on cooldown**: a paid Metamorphosis cast on top of a running one
-  restarts it at 20 s and the time left is lost (combat logs: about 4 s, twice), so the glow needs Metamorphosis off
-  cooldown and stays off for 10 s after each Metamorphosis cast (the length of a free one, which does not start the
-  cooldown; casts add up like the buff). Metamorphosis is a one-charge spell, so "on cooldown" is its recharge (its
-  plain cooldown stays empty); the client says whether that runs even in combat. The Untethered Rage glow is not held back: a free Metamorphosis on
+  It stays off while **Metamorphosis is on cooldown**. **Also glow while a free Metamorphosis is running** (on by default
+  since 2026-12-24) decides what happens during a free one, which does not start the cooldown. On: every Metamorphosis
+  gives 3 Voidfall, so the glow goes dark and comes back once those are spent, and you press the paid one then. That is
+  how +23 and +24 keys are played (Warcraft Logs, 2026-12: 32 of 36 paid ones that came ready during a running
+  Metamorphosis were pressed before it ended; at +20 to +22 it was 9 of 30). The paid one restarts Metamorphosis at 20 s,
+  so what is left of the free one is lost (about 4 s in the combat logs). Off: the glow stays off for 10 s after each
+  Metamorphosis cast (the length of a free one; casts add up like the buff). Metamorphosis is a one-charge spell, so
+  "on cooldown" is its recharge (its plain cooldown stays empty); the client says whether that runs even in combat. The
+  Untethered Rage glow is not held back: a free Metamorphosis on
   top of a running one adds its 10 s (five casts in the logs, each Metamorphosis ending about 30 s after the paid one).
 - The stack text is never empty (an empty text may leave the clip nothing to measure from; EllesmereUI's gates use a
   narrow character too), starts 48 px left of the glow area so the narrow text ends before it, and no clip is more than

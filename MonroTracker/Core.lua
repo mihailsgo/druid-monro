@@ -152,6 +152,7 @@ ns.defaults = {
 	glowSoulThick = 4, -- thick border style, pixels
 	glowMetaEnabled = true, -- Metamorphosis glows while Voidfall is at or below glowMetaMax stacks
 	glowMetaMax = 1,
+	glowMetaDuringFree = true, -- the paid one also glows while a free one (Untethered Rage) runs; off: held for 10 s per cast
 	glowMetaStyle = "both",
 	glowMetaColor = { r = 1, g = 0.25, b = 0.2 },
 

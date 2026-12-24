@@ -1267,14 +1267,14 @@ local function FeedSoulGlows()
 end
 
 -- Metamorphosis glow: Metamorphosis glows while Voidfall is at or below glowMetaMax stacks (none or 1 by default), so
--- it is pressed before the stacks are spent, unless Metamorphosis is already up or on cooldown (see MetaReadyAlpha
--- below). One inverse clip, `vfClip`: the slot's stack text is narrow up to glowMetaMax stacks and a long run of
--- letters above, and the clip starts where the text ends, so it covers the glow area only while the text is narrow. No
--- Voidfall is covered too: before any is seen the clip is open over the whole area, and when the buff drops the text
--- keeps the width of its last count, which is always 1 (the ready buff is spent 3 -> 2 -> 1 -> gone, and the building
--- buff only leaves at 2 when the ready one replaces it at 3). That is also why the limit is at least 1. Nothing asks
--- the engine's button whether it is shown: in combat it refuses the call. Vengeance's Metamorphosis is 187827 on live
--- buttons, 191427 is the shared (Havoc) ID some bars store; both match.
+-- it is pressed before the stacks are spent, unless Metamorphosis is on cooldown (see MetaReadyAlpha below) or, with
+-- glowMetaDuringFree off, already up. One inverse clip, `vfClip`: the slot's stack text is narrow up to glowMetaMax
+-- stacks and a long run of letters above, and the clip starts where the text ends, so it covers the glow area only while
+-- the text is narrow. No Voidfall is covered too: before any is seen the clip is open over the whole area, and when the
+-- buff drops the text keeps the width of its last count, which is always 1 (the ready buff is spent 3 -> 2 -> 1 -> gone,
+-- and the building buff only leaves at 2 when the ready one replaces it at 3). That is also why the limit is at least 1.
+-- Nothing asks the engine's button whether it is shown: in combat it refuses the call. Vengeance's Metamorphosis is
+-- 187827 on live buttons, 191427 is the shared (Havoc) ID some bars store; both match.
 local METAMORPHOSIS_IDS = { 187827, 191427 }
 local metaEntries = {}
 
@@ -1282,13 +1282,18 @@ local function MetaMax()
 	return math.max(1, ns.db.glowMetaMax or 1)
 end
 
--- No glow while Metamorphosis is already up. A paid Metamorphosis cast on top of a running one restarts it at 20 s and the
--- time left is lost (combat logs 2026-12-15: a free one, then the paid one 6 s later, at 13:40:21 and 18:36:55, about 4 s
--- lost each time); a free one (Untethered Rage, 10 s) adds its time on top (five casts, each ending about 30 s after the
--- paid one). The buff is hidden in combat, so two things stand in for it:
---  * the cooldown: a paid Metamorphosis starts it, so the glow also needs Metamorphosis off cooldown (MetaReadyAlpha).
+-- Metamorphosis already up: a paid Metamorphosis cast on top of a running one restarts it at 20 s and the time left is
+-- lost (combat logs 2026-12-15: a free one, then the paid one 6 s later, at 13:40:21 and 18:36:55, about 4 s lost each
+-- time); a free one (Untethered Rage, 10 s) adds its time on top (five casts, each ending about 30 s after the paid one).
+-- The buff is hidden in combat, so two things stand in for it:
+--  * the cooldown: a paid Metamorphosis starts it, so the glow always needs Metamorphosis off cooldown (MetaReadyAlpha).
 --  * a cast clock (ns.MetaClockLeft, AbilityGlow.lua): a free one leaves the cooldown alone, so every Metamorphosis cast
---    holds the glow off for the 10 s a free one lasts, added on top of what is left, like the buff.
+--    counts for the 10 s a free one lasts, added on top of what is left, like the buff.
+-- With glowMetaDuringFree (on by default since 2026-12-24) the clock is not used, so the glow shows during a free one.
+-- Every Metamorphosis gives 3 Voidfall, so the stack limit keeps the glow dark until those are spent, and it then comes on
+-- for the paid one: in Warcraft Logs keys at +23 and +24, 32 of 36 paid ones that came ready during a running
+-- Metamorphosis were pressed before it ended, typically 6-7 s after the free one with a Spirit Bomb in between (at +20 to
+-- +22 it was 9 of 30). Off, the clock holds the glow off until the free one is over.
 local metaReadyCurve -- alpha 1 with no cooldown left, 0 once there is any
 
 local function Readable(v)
@@ -1437,7 +1442,7 @@ end
 
 local function FeedMetaGlows()
 	local previewing = ns.IsPreview()
-	local metaUp = ns.MetaClockLeft() > 0
+	local heldOff = not ns.db.glowMetaDuringFree and ns.MetaClockLeft() > 0
 	local ready, readyErr = 1, nil
 	if not previewing then
 		local ok, value = pcall(MetaReadyAlpha)
@@ -1455,7 +1460,7 @@ local function FeedMetaGlows()
 				entry.readyNote = not ok and tostring(err) or readyErr and tostring(readyErr) or nil
 			end
 			-- Without a slot the stacks are unknown, so no glow rather than a constant one.
-			SetSwitch(entry, entry.vfSwitch, not previewing and not metaUp and entry.vf and entry.vf.container)
+			SetSwitch(entry, entry.vfSwitch, not previewing and not heldOff and entry.vf and entry.vf.container)
 		end
 	end
 end
@@ -1534,12 +1539,14 @@ end
 
 local function MetaGlowDebug(Show)
 	local db = ns.db
-	debugOut(("  Metamorphosis glow: %s, up to %d Voidfall stacks, style %s"):format(db.glowMetaEnabled and "on" or "off",
-		MetaMax(), tostring(db.glowMetaStyle)))
+	debugOut(("  Metamorphosis glow: %s, up to %d Voidfall stacks, during a free one %s, style %s"):format(
+		db.glowMetaEnabled and "on" or "off", MetaMax(), db.glowMetaDuringFree and "on" or "off",
+		tostring(db.glowMetaStyle)))
 	local okReady, ready, how = pcall(MetaReadyAlpha)
 	local left = ns.MetaClockLeft()
 	debugOut(("    held off: Metamorphosis up by our casts %s; off-cooldown alpha %s"):format(
-		left > 0 and ("yes, %.1f s left"):format(left) or "no",
+		left > 0 and ("%s, %.1f s left"):format(db.glowMetaDuringFree and "no (glows during a free one)" or "yes", left)
+			or "no",
 		okReady and (ready == nil and "kept (global cooldown)" or ("%s (from %s)"):format(Show(ready), tostring(how)))
 			or ("error " .. tostring(ready))))
 	local n = 0
