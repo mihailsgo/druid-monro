@@ -141,6 +141,7 @@ local function Restricted()
 	end
 	return false
 end
+ns.Restricted = Restricted -- also used by AbilityGlow.lua and Reminders.lua
 
 -- Charges the ability has regained by now.
 local function Regenerate(s, now)

@@ -51,7 +51,8 @@ local DND_BUFF = 188290
 local DND_CAST = 43265
 local DND_DURATION = 10
 local dndUntil = 0 -- end of the last Death and Decay we cast, for when the client will not show the buff
-local dndAuraSeen = false -- the buff has been readable at least once, so its absence can be believed
+local dndAuraSeen = false -- the buff has been readable at least once, so its absence can be believed out of combat
+local dndAuraSeenRestricted = false -- the same in combat, where the client normally hides it
 
 -- Vengeance Demon Hunter: Fiery Brand does not glow while the Fiery Brand buff (207771, the defensive) is on us. A second
 -- brand on the same enemy restarts it and the time left is lost (combat logs 2026-12-15: recasts at 13:37:17 and 14:57:03,
@@ -93,20 +94,29 @@ end
 -- Fiery Brand is recharging is still told (isActive, not secret), so a recharge starting also starts the clock: that is
 -- a brand cast from full charges. A cast from the last charge leaves the recharge running and is not seen this way, but
 -- then no charge is left to glow until the recharge ends.
+-- As combat starts the client can report a running recharge as stopped. That "stopped" is not believed (as in Tracker.lua),
+-- so the recharge showing up again, as when combat ends, is not taken for a brand.
 local brandRecharging -- the last isActive reading (nil = unknown)
+local brandRestricted -- ns.Restricted() at that reading
+local brandSuspect = false -- the recharge was last seen stopping just as combat started or ended
 
 local function WatchBrandCharges()
 	local ok, info = pcall(C_Spell.GetSpellCharges, FIERY_BRAND)
 	local active = ok and info and info.isActive
 	if active == nil or IsSecret(active) then
-		brandRecharging = nil
+		brandRecharging, brandSuspect = nil, false
 		return
 	end
-	local now = GetTime()
-	if active and brandRecharging == false and now - brandCastAt > 1 then
-		StartBrandClock("charge spent")
+	local restricted = ns.Restricted()
+	if brandRecharging and not active then
+		brandSuspect = brandRestricted ~= restricted
+	elseif active and brandRecharging == false then
+		if not brandSuspect and GetTime() - brandCastAt > 1 then
+			StartBrandClock("charge spent")
+		end
+		brandSuspect = false
 	end
-	brandRecharging = active
+	brandRecharging, brandRestricted = active, restricted
 end
 
 -- Casts of ours seen, and how many came with the spell ID hidden (for /mtr glowdebug).
@@ -227,10 +237,11 @@ function ns.InDeathAndDecay()
 		local ok, aura = pcall(C_UnitAuras.GetPlayerAuraBySpellID, DND_BUFF)
 		if ok and aura then
 			dndAuraSeen = true
+			dndAuraSeenRestricted = dndAuraSeenRestricted or ns.Restricted()
 			return true, "buff"
 		end
 	end
-	if dndAuraSeen then
+	if dndAuraSeenRestricted or (dndAuraSeen and not ns.Restricted()) then
 		return false, "no buff"
 	end
 	if GetTime() < dndUntil then

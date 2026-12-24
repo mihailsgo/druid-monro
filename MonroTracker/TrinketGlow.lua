@@ -59,11 +59,26 @@ local function ResolveAction(actionType, id)
 	end
 end
 
+-- The same for an action slot. For a macro the client gives the spell it casts right now ("macro", spellID, "spell") rather
+-- than the macro's number, and for an item macro an ID that means nothing, so the macro itself is looked up by the name on
+-- the button.
 local function SlotAction(slot)
 	if not slot or IsSecret(slot) then
 		return nil
 	end
-	return ResolveAction(GetActionInfo(slot))
+	local actionType, id, subType = GetActionInfo(slot)
+	if IsSecret(actionType) or IsSecret(id) or IsSecret(subType) then
+		return nil
+	end
+	if actionType ~= "macro" or (subType ~= "spell" and subType ~= "item") then
+		return ResolveAction(actionType, id)
+	end
+	local item, spell
+	local name = GetActionText and GetActionText(slot)
+	if name and not IsSecret(name) and name ~= "" then
+		item, spell = ResolveAction("macro", name)
+	end
+	return item, subType == "spell" and tonumber(id) or spell
 end
 
 local function CollectBlizzard(add)
@@ -233,6 +248,8 @@ local function SetGlow(button, on)
 			g:SetSize(w * g.scale, h * g.scale)
 			g:Show()
 			g.anim:Play()
+		elseif g:IsVisible() and not g.anim:IsPlaying() then
+			g.anim:Play() -- the client stops it whenever the bar is hidden
 		end
 	elseif g and g:IsShown() then
 		g.anim:Stop()

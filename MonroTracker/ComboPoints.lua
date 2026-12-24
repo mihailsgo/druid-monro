@@ -32,7 +32,7 @@ local function ShowsForReal()
 	if not db.cpEnabled or not ns.IsDruid() or not ns.IsFeral() or not InCatForm() then
 		return false
 	end
-	return not db.cpCombatOnly or UnitAffectingCombat("player")
+	return not db.cpCombatOnly or ns.InCombat()
 end
 
 local function ShouldShow()

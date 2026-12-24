@@ -14,7 +14,8 @@ The settings are one window with a sidebar listing every feature: **General**, *
 **Moonfire indicator**, **Ability trackers**, **Ability glow**, **Rage panel**, **Enrage panel**, **Dispel** (Druid), **External defensives**, **Absorb shield** and **Voice reminders**. Each feature page groups its options in a titled panel; the panel
 title is the feature's **on/off checkbox**, and its options are dimmed while the feature is off. A dot next to each
 sidebar entry shows at a glance whether that feature is on (green) or off (grey). **Unlock to move** and
-**Reset all** stay at the bottom of the sidebar on every page.
+**Reset all** stay at the bottom of the sidebar on every page. The game does not let addons open the window in combat; `/mtr` then
+says so in chat.
 
 ## Features
 
@@ -513,7 +514,7 @@ callouts), so no sound files are needed.
   **Settings > Time & Language > Speech**, then `/reload`.
 - In combat the client can hide a cooldown or report it as ready, so a successful cast also starts the addon's own timer
   (the longest cooldown seen, or the spell's base cooldown). After a cast, a "ready" reading is only trusted once the
-  client has shown that cooldown running.
+  client has shown that cooldown running, and for Heart of the Wild never in combat or in a Mythic+ run, where it follows the timer.
 
 ### Turning features on and off
 Each feature panel has an enable checkbox as its title (Not in Bear Form text, Moonfire proc indicator, Ability

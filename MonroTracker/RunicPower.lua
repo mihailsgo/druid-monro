@@ -6,16 +6,14 @@ local frame, bar, text, split
 local glow, glowAnim
 local glowBars = {}
 
+local knownMax = 100 -- last maximum the client showed us (it may hide it in combat); talents raise it
+
 -- The runic power value (of `max`, normally 100) that rpPercent of the bar stands for.
 local function ThresholdValue(max)
-	local pct = ns.db.rpPercent
-	local ok, value = pcall(function()
-		return max * pct / 100
-	end)
-	if not ok or not value then
-		value = pct -- the client hides the max; it is 100 unless a talent raises it
+	if not (issecretvalue ~= nil and issecretvalue(max)) and type(max) == "number" and max > 0 then
+		knownMax = max
 	end
-	return value
+	return knownMax * ns.db.rpPercent / 100
 end
 
 -- The glow is a set of status bars (a border, an outer halo and a wash over the bar) whose range is just below the
@@ -80,7 +78,7 @@ local function ShouldShow()
 	if not ns.IsDeathKnight() then
 		return false
 	end
-	return not db.rpCombatOnly or UnitAffectingCombat("player")
+	return not db.rpCombatOnly or ns.InCombat()
 end
 
 -- Re-styles the panel (settings changed) and refreshes visibility.

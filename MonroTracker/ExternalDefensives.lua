@@ -317,7 +317,7 @@ function ns.ApplyExtDef()
 	unlockBg:SetShown(ns.unlocked)
 
 	local previewing = ns.IsPreview()
-	local show = db.edEnabled and (previewing or not db.edCombatOnly or UnitAffectingCombat("player"))
+	local show = db.edEnabled and (previewing or not db.edCombatOnly or ns.InCombat())
 	frame:SetShown(show and true or false)
 	if not show then
 		return

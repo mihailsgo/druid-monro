@@ -142,6 +142,22 @@ local function GroupUnits()
 	return list
 end
 
+-- Out of dispel range for certain. UnitInRange also says whether it checked at all: it does not for yourself outside a
+-- group, and its "no" then means nothing.
+local function OutOfRange(unit)
+	if Flag(UnitIsUnit, unit, "player") == true then
+		return false
+	end
+	local ok, inRange, checked = pcall(UnitInRange, unit)
+	if not ok or IsSecret(inRange) or IsSecret(checked) then
+		return false
+	end
+	if checked then
+		return not inRange
+	end
+	return Flag(UnitIsVisible, unit) == false
+end
+
 -- A unit worth announcing for: there, alive, friendly and in range. A hidden answer counts as yes, so a client that hides
 -- these only costs an occasional callout for someone out of range.
 local function Usable(unit)
@@ -151,7 +167,7 @@ local function Usable(unit)
 	if Flag(UnitIsDeadOrGhost, unit) == true or Flag(UnitCanAssist, "player", unit) == false then
 		return false
 	end
-	if Flag(UnitInRange, unit) == false then
+	if OutOfRange(unit) then
 		return false
 	end
 	if not ns.db.dispelSelf and Flag(UnitIsUnit, unit, "player") == true then
@@ -362,7 +378,7 @@ end
 
 local function Enabled()
 	local db = ns.db
-	return db and db.dispelEnabled and spellID ~= nil and (not db.dispelCombatOnly or UnitAffectingCombat("player"))
+	return db and db.dispelEnabled and spellID ~= nil and (not db.dispelCombatOnly or ns.InCombat())
 end
 
 local function Update()

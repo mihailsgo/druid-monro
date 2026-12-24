@@ -44,7 +44,7 @@ local function ShowsForReal()
 	if not db.energyEnabled or not ns.IsDruid() or not ns.IsFeral() or not InCatForm() then
 		return false
 	end
-	return not db.energyCombatOnly or UnitAffectingCombat("player")
+	return not db.energyCombatOnly or ns.InCombat()
 end
 
 local function ShouldShow()

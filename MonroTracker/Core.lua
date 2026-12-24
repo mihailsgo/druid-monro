@@ -404,14 +404,23 @@ function ns.PrintHelp()
 	print("  /mtr bonedebug - show what the Bone Shield tracker reads, whether the engine display is built and the state of its warning and voice")
 	print("  /mtr extdefdebug - show whether the external defensives display is built and what is switched on")
 	print("  /mtr rpdebug - show what the client reports for the runic power bar and its glow")
+	print("  /mtr absorbdebug - show what the client reports for the absorb icon")
 	print("  /mtr cpdebug - show what the client reports for the combo point bar")
 	print("  /mtr vengeancedebug - show what the Fury, Soul Fragments, Voidfall, Untethered Rage, Felfire Fist and Consume Magic displays read (and which Voidfall IDs are on you)")
 	print("  /mtr energydebug - show what the client reports for the energy bar and where its split line is")
 	print("  /mtr enragelog [clear|on|off] - the enrage panel notes what the client returns in combat; saved on /reload")
 end
 
+-- The one-time changes to saved settings made at login (see ADDON_LOADED), by the name each is noted under once done.
+local MIGRATIONS = { "enrageLogRetired", "urShowWhileReadyV2", "fbActiveLookV2", "dhMetaOffGlowList" }
+
 function ns.ResetAll()
 	wipe(ns.db)
+	-- The defaults are already the current ones: without these notes the next login would run the one-time changes again,
+	-- over whatever has been set since the reset.
+	for _, key in ipairs(MIGRATIONS) do
+		ns.db[key] = true
+	end
 	ApplyDefaults(ns.db, ns.defaults)
 	ns.SetUnlocked(false)
 	ns.Print("settings reset")

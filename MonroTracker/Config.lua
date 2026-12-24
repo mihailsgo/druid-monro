@@ -107,15 +107,16 @@ local function ColorSwatch(parent, x, y, getColor)
 	fill:SetPoint("TOPLEFT", 2, -2)
 	fill:SetPoint("BOTTOMRIGHT", -2, 2)
 
-	local function setColor(r, g, b)
-		local c = getColor()
-		c.r, c.g, c.b = r, g, b
-		fill:SetColorTexture(r, g, b, 1)
-		ns.Apply()
-	end
-
 	btn:SetScript("OnClick", function()
+		-- The color picked for stays the same while the picker is open, even when another tracker is selected meanwhile.
 		local c = getColor()
+		local function setColor(r, g, b)
+			c.r, c.g, c.b = r, g, b
+			if c == getColor() then
+				fill:SetColorTexture(r, g, b, 1)
+			end
+			ns.Apply()
+		end
 		ColorPickerFrame:SetupColorPickerAndShow({
 			r = c.r,
 			g = c.g,
@@ -614,6 +615,11 @@ local function BuildTrackerPage()
 	local ability = TextBox(c, 8, -18, 250, 60, function(input)
 		local t = T()
 		if t == EMPTY then
+			return
+		end
+		-- Left as it was: looking the name up again could find another version of the spell than the ID entered.
+		if t.spellID and strtrim(input) == C_Spell.GetSpellName(t.spellID) then
+			ShowStatus()
 			return
 		end
 		local id = ns.ResolveSpell(input)
@@ -2150,6 +2156,7 @@ end
 local function BuildMainPanel()
 	panel = CreateFrame("Frame")
 	panel.name = "MonroTracker"
+	panel:Hide() -- the settings window shows it; left shown, opening it in an already open window would not run OnShow
 
 	-- Sidebar: feature navigation, with the always-needed positioning buttons at the bottom
 	local nav = CreateFrame("Frame", nil, panel)
@@ -2338,7 +2345,9 @@ function ns.RefreshConfig()
 end
 
 function ns.OpenConfig()
-	if Settings and Settings.OpenToCategory and category then
+	if InCombatLockdown() then
+		ns.Print("the game does not let addons open the settings window in combat - try again after the fight")
+	elseif Settings and Settings.OpenToCategory and category then
 		Settings.OpenToCategory(category:GetID())
 	else
 		ns.Print("the settings window was not created (see the error printed at login)")

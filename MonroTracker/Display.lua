@@ -124,7 +124,7 @@ local function ApplyText()
 	elseif ns.IsPreview() then
 		show = true
 	else
-		show = (not db.textCombatOnly or UnitAffectingCombat("player"))
+		show = (not db.textCombatOnly or ns.InCombat())
 				and (not db.textDungeonOnly or select(2, IsInInstance()) == "party")
 				and not InExpectedForm()
 				and strtrim(db.text) ~= ""

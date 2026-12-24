@@ -103,6 +103,7 @@ local watchers = {
 		text = "Heart of the Wild ready",
 		memoKey = "spell:",
 		minDuration = GCD_THRESHOLD,
+		falseReady = true, -- while restricted the client can report a spell's running cooldown as ready (items are told as they are)
 		id = function()
 			if ns.db.heartEnabled and ns.IsDruid() then
 				return ns.KnownHeartOfTheWild()
@@ -165,12 +166,14 @@ local function Check(w)
 	local ok, at = pcall(ReadyAt, w, id)
 	w.lastRead = ok and at or "hidden" -- for /mtr cddebug
 	-- In combat the client can hide a cooldown or report it as ready. After a cast (see OnCast) a "ready" reading is
-	-- only believed once the client has shown this cooldown running, which proves it is reporting truthfully.
+	-- only believed once the client has shown this cooldown running, which proves it is reporting truthfully - for a spell
+	-- never while restricted: one used before a fight is shown running, then as ready as soon as combat begins.
 	if ok and at ~= nil then
 		if at > now then
 			w.trusted = true
 		end
-		if at > now or w.trusted or not (w.readyAt and w.readyAt > now) then
+		local believed = w.trusted and not (w.falseReady and ns.Restricted())
+		if at > now or believed or not (w.readyAt and w.readyAt > now) then
 			w.readyAt = at
 		end
 	end

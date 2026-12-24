@@ -2287,10 +2287,12 @@ local function InitSoulGlows()
 	end)
 end
 
+local wasVengeance = false -- at the last apply: at logout the client seems not to tell the spec any more
+
 -- The glow debug lines, kept in MonroTrackerDB.vengeanceDiag[why] (a second after combat ends, and at logout / reload),
 -- so a glow that misbehaved can be looked at from the saved file without copying chat.
 local function SaveGlowSnapshot(why)
-	if not (MonroTrackerDB and ns.db and IsVengeance()) then
+	if not (MonroTrackerDB and ns.db and (wasVengeance or IsVengeance())) then
 		return
 	end
 	local lines = {}
@@ -2352,6 +2354,7 @@ ns.VengeanceKit = {
 }
 
 function ns.ApplyVengeance()
+	wasVengeance = IsVengeance()
 	ns.ApplyFury()
 	ns.ApplySouls()
 	ns.ApplyVoidfall()

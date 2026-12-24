@@ -71,7 +71,7 @@ local function ShouldShow()
 	if not InBearForm() and not (db.rageInCat and InCatForm()) then
 		return false
 	end
-	return not db.rageCombatOnly or UnitAffectingCombat("player")
+	return not db.rageCombatOnly or ns.InCombat()
 end
 
 -- Re-styles the panel (settings changed) and refreshes visibility.
