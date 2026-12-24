@@ -2,7 +2,7 @@
 
 World of Warcraft addon: ability trackers, ability glow, absorb icon, trinket reminders and class helpers (Druid, Death Knight, Vengeance Demon Hunter). Copy the `MonroTracker` folder into `World of Warcraft\_retail_\Interface\AddOns\`.
 
-It also has a runic power bar and a Bone Shield tracker for Death Knights, and Fury, Soul Fragments, Voidfall, Untethered Rage and Fiery Brand displays for Vengeance Demon Hunters (see below). It works on other classes too: the Druid-only features (Bear Form text, Moonfire indicator, Rage panel, Enrage panel,
+It also has a runic power bar and a Bone Shield tracker for Death Knights, and Fury, Soul Fragments, Voidfall, Untethered Rage, Fiery Brand and Consume Magic displays for Vengeance Demon Hunters (see below). It works on other classes too: the Druid-only features (Bear Form text, Moonfire indicator, Rage panel, Enrage panel,
 Heart of the Wild reminder and Apex proc) stay off and disappear from the settings window, while the class-independent ones keep
 working - **Ability trackers**, **Ability glow**, the **External defensives** row, the **Absorb shield** icon, the **trinket** voice reminder and action-bar glow, the voice
 selection and the minimap button. (The "Only while Frenzied Regeneration is active" absorb option is Druid-only too.)
@@ -130,6 +130,9 @@ They also get **Metamorphosis: no glow while it is up** (on by default): a free 
 start the cooldown, so without this Metamorphosis counted as ready and glowed all through it. It leaves the glow while
 the Metamorphosis buff can be read, and in combat, where it is hidden, for 10 s after each Metamorphosis cast (a free
 one's length; casts add up like the buff). A paid one starts the cooldown, which keeps it off the glow anyway.
+Since 2026-12-18 Metamorphosis is taken off the Demon Hunter list once (with its measured recharge, 11.6 s, which was
+wrong: it lit the gold glow with 44 s of cooldown left). The Vengeance page's Metamorphosis and Untethered Rage glows
+cover it; you can add it back, and its recharge is then measured again.
 
 ### 5. Rage panel
 A rage bar shown while you are in Bear Form.
@@ -274,9 +277,10 @@ none of them is read by Lua:
   how +23 and +24 keys are played (Warcraft Logs, 2026-12: 32 of 36 paid ones that came ready during a running
   Metamorphosis were pressed before it ended; at +20 to +22 it was 9 of 30). The paid one restarts Metamorphosis at 20 s,
   so what is left of the free one is lost (about 4 s in the combat logs). Off: the glow stays off for 10 s after each
-  Metamorphosis cast (the length of a free one; casts add up like the buff). Metamorphosis is a one-charge spell, so
-  "on cooldown" is its recharge (its plain cooldown stays empty); the client says whether that runs even in combat. The
-  Untethered Rage glow is not held back: a free Metamorphosis on
+  Metamorphosis cast (the length of a free one; casts add up like the buff). Metamorphosis is a one-charge spell, and
+  its recharge and its plain cooldown do not always agree (2026-12-16 the cooldown stayed empty during the recharge; 2026-12-18 the recharge said stopped with
+  44 s still on the button), so both are read and either one running keeps the glow off; the client says whether each
+  runs even in combat. The Untethered Rage glow is not held back: a free Metamorphosis on
   top of a running one adds its 10 s (five casts in the logs, each Metamorphosis ending about 30 s after the paid one).
 - The stack text is never empty (an empty text may leave the clip nothing to measure from; EllesmereUI's gates use a
   narrow character too), starts 48 px left of the glow area so the narrow text ends before it, and no clip is more than
@@ -287,12 +291,21 @@ none of them is read by Lua:
   in combat the engine's button refuses addon calls (its shown state included), so nothing reads it, and the frames the
   engine content hangs from are placed and shown out of combat only (holders go by alpha in combat).
 - **Untethered Rage** (own sidebar entry; any Demon Hunter spec): the buff (1270476, 12 s) that lets you cast
-  Metamorphosis while it is on cooldown, removed when you cast it. It is free only then: with Metamorphosis ready, the
-  cast is a normal one that starts the cooldown and still uses the buff up. So by default (**Only while Metamorphosis is
-  on cooldown**) the icon and the bar glow show only while Metamorphosis is on cooldown; each hangs from a frame of ours
-  whose alpha is "on cooldown", fed ten times a second from the recharge the client reports in combat. An engine aura container draws its icon with a swipe and the time left
-  (tenths and red under 3 s), shown only while you have it (optionally a dim icon otherwise), and **Metamorphosis glows**
-  on your action bars meanwhile (style and colour yours, green proc by default; drawn over the low-Voidfall glow). The glow
+  Metamorphosis without its cooldown, removed when you cast it. It never stacks, and Metamorphosis itself is one charge
+  (combat logs). With Metamorphosis ready too you have two: a press uses the free one first and keeps your normal one (in
+  every clear case in the logs a paid Metamorphosis followed 12-25 s later), so the icon and its time show whenever you
+  have the buff. **Only while Metamorphosis is on cooldown** (off by default since 2026-12-18; a saved "on" was moved
+  back once) hides the icon and the bar glow while Metamorphosis is ready; each hangs from a frame of ours whose alpha is
+  "on cooldown", fed ten times a second from the recharge and the cooldown the client reports in combat (either one running). An engine aura container draws its icon with a swipe and the time left
+  (tenths under 3 s, red under 4 s), shown only while you have it (optionally a dim icon otherwise), and **Metamorphosis glows**
+  on your action bars meanwhile (style and colour yours, green proc by default; drawn over the low-Voidfall glow).
+  **Red countdown in the last 4 seconds** (on by default, in the bar glow panel): each Metamorphosis bar button also shows
+  the time left, big and red, once less than 4 s of the buff remain. It is a duration text on the glow's engine button
+  whose colour curve is transparent above 4 s, so the engine shows it only then, in combat too (the glow's animations
+  play for the whole buff and cannot change with the time left). Why 4 s: in the 24 top Vengeance runs compared in
+  2026-12 (Warcraft Logs, +22 to +24) half the free Metamorphosis were pressed within 2 s, 9 in 10 within 8 s, and 4 of
+  1,027 ran out; your own runs lost about 1 in 5. Hold one for the next pack only while 4 s or more are left.
+  `/mtr vengeancedebug` says whether the client took the countdown on each button. The glow
   is built inside the engine's own button for the buff, so the engine shows it exactly while the buff is up, and its
   animations are handed to that button (`AddAuraShownAnimation`), which plays them only then. That button refuses addon
   code once made, so a new look builds a new one, out of combat.
@@ -303,19 +316,44 @@ none of them is read by Lua:
 - **Fiery Brand** (own sidebar entry, Vengeance): a big icon (56 px by default, drag it with the frames unlocked) that answers
   three questions at a glance: can I press it, is there a spare charge, and how long does the brand I pressed still protect me.
   - **Charges**, bottom right: green with a spare one (both charges), yellow on your last, red with none. With no charge
-    left the icon also turns grey with a red border. In combat the client hides the count, but not whether a recharge
+    left the icon also gets a thin red border, drawn over every glow so it shows right after you spend your last charge,
+    and the icon turns red, so no charge left is clear at a glance (**At 0 charges**: red icon, grey icon or as it is; the border has its own checkbox). In combat the client hides the count, but not whether a recharge
     runs or whether the spell is on cooldown, so it is worked out from those: no recharge = both in hand, on cooldown
     past the global cooldown = none, otherwise one (as EllesmereUI's Fire Blast bar does). The addon's own count of
     casts and recharges can also say "none", in case the client never shows the cooldown for a charge spell.
   - **Next charge**: a swipe (dark with none left, light with one in hand) and the seconds left, top left. Both come
     from the client's own recharge timer, which it evaluates itself in combat.
-  - **The brand you pressed**: while the Fiery Brand buff (207771, your defensive) is on you, the icon glows (orange
-    proc by default; style, colour, size, brightness yours) and shows the buff's time left in the middle, tenths and red
+  - **The brand you pressed**: while the Fiery Brand buff (207771, your defensive) is on you, the icon shows the brand
+    glow (an orange thick border by default, so it is clearly not the gold ready glow; style, colour, size, brightness
+    yours) and the buff's time left in the middle, tenths and red
     under 3 s. An engine aura container draws both, as for Untethered Rage, so it works in combat and follows every
     change to the buff: each Burning Alive spread restarts it at 12 s. Optional swipe for the buff's time.
-  - Text sizes, the swipe, the next-charge time and "only in combat" are on its page. `/mtr vengeancedebug` prints how
+  - **Gold ready glow** (its own panel on the page, on by default): the icon glows while you can press Fiery Brand, the
+    same way and with the same gold Blizzard proc as its bar button. So the glow changes when you press it: gold while
+    you can, the brand glow while your brand is up. With **Not while its buff is on you** (on by default) it stays dark while a brand of yours
+    is up: the glow goes through the same engine gate as the bar glow, which the client closes while the buff is on you,
+    so spreads keep it dark too (it may come back in the buff's last second). **Only with both charges** makes it glow
+    only with both in hand; otherwise one is enough. With the settings window open, the icon shows three states in turn:
+    ready to press (both charges, the ready glow), a brand up (its time and glow, one charge, the next one coming), and
+    none left (red 0, red border, red icon, the next one coming).
+  - The next charge's time (top left) can be turned off, as can the swipe. Text sizes and "only in combat" are on its
+    page too. `/mtr vengeancedebug` prints why the ready glow is on or off, and how
     the count was told (read, no recharge, on cooldown, by the addon's count), how often it went to 0 by each, and the
     buff's engine display; the same lines are saved in `MonroTrackerDB.vengeanceDiag` after each combat.
+- **Consume Magic** (own sidebar entry; any Demon Hunter spec with the talent): a big Consume Magic icon (96 px) in the middle
+  of the screen while an enemy in your pull has a buff you can remove and Consume Magic is ready. No target is needed: a
+  small icon beside its nameplate shows which enemy to use it on. Enemy nameplates must be on.
+  - **Show it in**: Kings' Rest, Temple of Sethraliss and Ruby Life Pools by default, where the top Vengeance players use it (60
+    runs at +20 to +24, December 2026), or every dungeon.
+  - **The game draws it, not the addon.** In dungeon combat an addon cannot read an enemy's buffs. Each enemy nameplate in the
+    fight has engine aura containers whose buttons show while the enemy has a buff the game says you can remove
+    (`RAID_PLAYER_DISPELLABLE`); one button lies in the middle of the screen, one beside the nameplate. The addon only hides
+    them while Consume Magic is on cooldown, which it can read.
+  - So the icon **cannot tell buffs apart**: it shows for every buff you can remove, not only the well-known ones. In Ruby Life
+    Pools, removing Stormcloud Barrier makes the Primal Thundercloud explode on a random player, so not several at once.
+  - **Show it for**: "Buffs I can remove", or "Any removable buff" (enrages too) in case the first shows nothing in game.
+  - `/mtr vengeancedebug` prints whether it is watching and which nameplates; a record of each fight is saved in
+    `MonroTrackerDB.consumeDiag`. Not tested in game yet (2026-12-24).
 - **Glow styles** (every Vengeance glow): Blizzard proc, pulsing border, thick border, proc + thick border, and
   flashing border (the soft and thick borders blinking hard, four times a second).
 - **Felfire Fist** (own sidebar entry): with this talent Infernal Strike places a Sigil of Flame where you land, out of

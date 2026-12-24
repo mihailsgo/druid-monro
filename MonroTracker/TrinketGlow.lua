@@ -298,7 +298,8 @@ local HEAL_EVERY = 2
 local MAX_REBUILDS = 30
 local ASPECT_TEMPLATE = "DisableUntrustedLayoutScriptsTemplate"
 
-local gates = {} -- bar button -> gate entry, see GateEntry
+local gates = {} -- bar button (or a frame of another file, see ns.SetOwnerGlow) -> gate entry, see GateEntry
+local owned = {} -- frames of other files that glow through ns.SetOwnerGlow: not bar buttons, so the bar pass leaves them
 local lastRestricted = -math.huge
 local lastHeal = -math.huge
 local rebuilds = 0
@@ -591,12 +592,12 @@ function ns.UpdateGlows()
 	local ids, names = ns.ReadyGlowSpells()
 	local gated = GatedSpells()
 	for button in pairs(glows) do
-		if not buttonSource[button] then
+		if not buttonSource[button] and not owned[button] then
 			SetGlow(button, false) -- no longer on any bar
 		end
 	end
 	for button, entry in pairs(gates) do
-		if not buttonSource[button] then
+		if not buttonSource[button] and not owned[button] then
 			SetGateGlow(entry, false)
 		end
 	end
@@ -615,6 +616,25 @@ function ns.UpdateGlows()
 		end
 	end
 	TendGates()
+end
+
+-- The same glow on a frame of another file (the Fiery Brand icon, FieryBrand.lua), which decides `on` itself. With a
+-- `buffID`, the client closes it while that buff is on you, as on the bars; where that gate cannot be built yet (in
+-- combat before it was, or never on this client), or without a `buffID`, it is the plain glow. Returns "gate" or
+-- "plain", for the caller's debug line.
+function ns.SetOwnerGlow(owner, on, buffID)
+	owned[owner] = true
+	local entry = buffID and UsableGate(owner, buffID)
+	if entry then
+		SetGlow(owner, false)
+		SetGateGlow(entry, on)
+		return "gate"
+	end
+	if gates[owner] then
+		SetGateGlow(gates[owner], false)
+	end
+	SetGlow(owner, on)
+	return "plain"
 end
 
 -- Lines for /mtr glowdebug and the saved snapshot: how each buff gate stands.

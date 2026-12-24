@@ -19,6 +19,7 @@ RunicPower.lua
 BoneShield.lua
 Vengeance.lua
 FieryBrand.lua
+ConsumeMagic.lua
 ExternalDefensives.lua
 Enrage.lua
 Dispel.lua

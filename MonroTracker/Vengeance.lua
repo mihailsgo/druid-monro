@@ -1294,75 +1294,145 @@ end
 -- for the paid one: in Warcraft Logs keys at +23 and +24, 32 of 36 paid ones that came ready during a running
 -- Metamorphosis were pressed before it ended, typically 6-7 s after the free one with a Spirit Bomb in between (at +20 to
 -- +22 it was 9 of 30). Off, the clock holds the glow off until the free one is over.
-local metaReadyCurve -- alpha 1 with no cooldown left, 0 once there is any
-
 local function Readable(v)
 	return v ~= nil and not (issecretvalue and issecretvalue(v))
 end
 
-local function ReadyCurve()
-	if not metaReadyCurve then
-		metaReadyCurve = C_CurveUtil.CreateCurve()
-		metaReadyCurve:AddPoint(0, 1)
-		metaReadyCurve:AddPoint(0.001, 0)
-	end
-	return metaReadyCurve
-end
+-- The plain cooldown's time left can include the global cooldown, which is never longer than this. When that time is all
+-- the client gives (no isActive, no isOnGCD), up to this much left counts as ready, so the glow does not blink off with
+-- every global cooldown; it may then come on this much early.
+local GCD_LONGEST = 1.6
+local metaTimeCurves = {}
 
-local metaCoolingCurve -- the other way round: alpha 0 with no cooldown left, 1 once there is any
-
-local function CoolingCurve()
-	if not metaCoolingCurve then
-		metaCoolingCurve = C_CurveUtil.CreateCurve()
-		metaCoolingCurve:AddPoint(0, 0)
-		metaCoolingCurve:AddPoint(0.001, 1)
-	end
-	return metaCoolingCurve
-end
-
--- The alpha for "Metamorphosis is off cooldown" (or with `cooling`, "on cooldown"), or nil to keep the last one (only the
--- global cooldown is running), plus how it was read (for /mtr vengeancedebug). Metamorphosis is a charge spell on current
--- clients (one charge), and a charge spell's recharge is not in its plain cooldown, which stays empty: reading only that
--- kept the glow on with 1:46 of cooldown left (screenshot 2026-12-16). So the charge comes first. The client reports
--- whether a cooldown or recharge is running (isActive) even in combat; failing that it turns the remaining time into an
--- alpha itself (a duration object through a curve, as CooldownManagerCentered does), which is secret: only for SetAlpha.
--- Unknown counts as 1 either way (the glow stays as it was before this gate).
-local function MetaReadyAlpha(cooling)
-	local id = METAMORPHOSIS_IDS[1]
-	local curve = cooling and CoolingCurve or ReadyCurve
-	local function Running(active)
-		if cooling then
-			return active and 1 or 0
+-- Alpha 1 ("ready", or with `cooling` 0) up to `grace` seconds left, the other way round past that.
+local function CooldownTimeCurve(cooling, grace)
+	local key = (cooling and "cooling " or "ready ") .. grace
+	local curve = metaTimeCurves[key]
+	if not curve then
+		local ready, running = cooling and 0 or 1, cooling and 1 or 0
+		curve = C_CurveUtil.CreateCurve()
+		if grace > 0 then
+			curve:AddPoint(0, ready)
 		end
-		return active and 0 or 1
+		curve:AddPoint(grace, ready)
+		curve:AddPoint(grace + 0.001, running)
+		metaTimeCurves[key] = curve
 	end
+	return curve
+end
+
+-- What the client says about one of Metamorphosis's two timers: true (running) or false (not), a duration object when it
+-- gives only the time left (turned into a secret alpha through a curve), "gcd" (only the global cooldown), "none" (not a
+-- charge spell) or nil (no answer).
+local function RechargeReading(id)
 	local charges = C_Spell.GetSpellCharges and C_Spell.GetSpellCharges(id)
-	if charges then
-		if Readable(charges.isActive) then
-			return Running(charges.isActive), "recharge"
-		end
-		if C_Spell.GetSpellChargeDuration and C_CurveUtil and C_CurveUtil.CreateCurve then
-			local duration = C_Spell.GetSpellChargeDuration(id)
-			if duration then
-				return duration:EvaluateRemainingDuration(curve()), "recharge time"
-			end
-		end
-		return 1, "recharge unknown"
+	if not charges then
+		return "none"
 	end
+	if Readable(charges.isActive) then
+		return charges.isActive and true or false
+	end
+	if C_Spell.GetSpellChargeDuration and C_CurveUtil and C_CurveUtil.CreateCurve then
+		local duration = C_Spell.GetSpellChargeDuration(id)
+		if duration then
+			return duration
+		end
+	end
+	return nil
+end
+
+local function CooldownReading(id)
 	local info = C_Spell.GetSpellCooldown and C_Spell.GetSpellCooldown(id)
 	if info and Readable(info.isOnGCD) and info.isOnGCD then
-		return nil, "global cooldown"
+		return "gcd"
 	end
 	if info and Readable(info.isActive) then
-		return Running(info.isActive), "cooldown"
+		return info.isActive and true or false
 	end
 	if C_Spell.GetSpellCooldownDuration and C_CurveUtil and C_CurveUtil.CreateCurve then
 		local duration = C_Spell.GetSpellCooldownDuration(id)
 		if duration then
-			return duration:EvaluateRemainingDuration(curve()), "cooldown time"
+			return duration
 		end
 	end
-	return 1, "cooldown unknown"
+	return nil
+end
+
+local READING_TEXT = { [true] = "running", [false] = "not running", gcd = "global cooldown only",
+	none = "none (not a charge spell)" }
+
+local function ReadingText(r)
+	if r == nil then
+		return "unknown"
+	end
+	return READING_TEXT[r] or "time left (hidden, as an alpha)"
+end
+
+local function IsDuration(r)
+	return r ~= nil and type(r) ~= "boolean" and type(r) ~= "string"
+end
+
+-- The alpha for "Metamorphosis is off cooldown" (or with `cooling`, "on cooldown"), or nil to keep the last one (only the
+-- global cooldown is running), plus how it was read (for /mtr vengeancedebug), plus a second alpha for a second gate
+-- frame nested in the first (always a number, 1 when there is nothing for it).
+-- Metamorphosis is a charge spell on current clients (one charge), and its recharge is not always where its cooldown is:
+--  * 2026-12-16: the recharge ran and the plain cooldown stayed empty; reading only the cooldown kept the glow on with
+--    1:46 left. So the recharge was read first, and alone.
+--  * 2026-12-18: the glow was on with 44 s showing on the button (screenshot). The ready glow of the Glow page was on
+--    too, and its tracker had measured Metamorphosis's recharge at 11.6 s on 12-17 (it is about 70 s): the client said
+--    the recharge had stopped while the cooldown went on.
+-- So both are read, and either one running is enough to keep the glow off. The client reports whether each runs
+-- (isActive) even in combat; failing that it turns the time left into an alpha itself (a duration object through a
+-- curve, as CooldownManagerCentered does), which is secret: only for SetAlpha. Two such alphas cannot be combined in
+-- code, so the second goes to its own gate frame; nested frames multiply their alphas, so the glow needs both to say
+-- ready. With `cooling` (either one running) the recharge's is used. Unknown counts as 1 either way (the glow stays as it
+-- was before this gate).
+local function MetaReadyAlpha(cooling)
+	local id = METAMORPHOSIS_IDS[1]
+	local recharge, cooldown = RechargeReading(id), CooldownReading(id)
+	local how = ("recharge %s, cooldown %s"):format(ReadingText(recharge), ReadingText(cooldown))
+	local ready, running = cooling and 0 or 1, cooling and 1 or 0
+	if recharge == true or cooldown == true then
+		return running, how, 1
+	end
+	-- The alphas may be secret, so whether there is one is kept apart (a secret cannot even be compared with nil).
+	local first, second, haveFirst = nil, 1, false
+	if IsDuration(recharge) then
+		first, haveFirst = recharge:EvaluateRemainingDuration(CooldownTimeCurve(cooling, 0)), true
+	end
+	if IsDuration(cooldown) then
+		local alpha = cooldown:EvaluateRemainingDuration(CooldownTimeCurve(cooling, GCD_LONGEST))
+		if not haveFirst then
+			first, haveFirst = alpha, true
+		elseif cooling then
+			how = how .. " (both hidden: the recharge's used)"
+		else
+			second = alpha
+		end
+	end
+	if haveFirst then
+		return first, how, second
+	end
+	-- Only plain answers from here: neither timer is running, or there is no answer.
+	if recharge == nil then
+		return 1, how, 1 -- a charge spell whose recharge cannot be read
+	end
+	if recharge == "none" then
+		if cooldown == "gcd" then
+			return nil, how, 1
+		elseif cooldown == nil then
+			return 1, how, 1
+		end
+	end
+	return ready, how, 1
+end
+
+-- MetaReadyAlpha's "keep the last alpha" (nil), told apart from a secret alpha without comparing the secret.
+local function KeepLast(alpha)
+	if issecretvalue and issecretvalue(alpha) then
+		return false
+	end
+	return alpha == nil
 end
 
 local function MetaEntry(button)
@@ -1380,7 +1450,10 @@ local function MetaEntry(button)
 	entry.previewVisual = GlowVisual(entry.preview, button)
 	entry.readyGate = CreateFrame("Frame", nil, entry.holder) -- Metamorphosis off cooldown, as an alpha (MetaReadyAlpha)
 	entry.readyGate:SetAllPoints(entry.holder)
-	entry.vfSwitch = CreateFrame("Frame", nil, entry.readyGate) -- on/off for `vfClip`, which is refused in combat
+	-- The second alpha MetaReadyAlpha gives (both timers hidden); nested, so the two multiply.
+	entry.readyGate2 = CreateFrame("Frame", nil, entry.readyGate)
+	entry.readyGate2:SetAllPoints(entry.holder)
+	entry.vfSwitch = CreateFrame("Frame", nil, entry.readyGate2) -- on/off for `vfClip`, which is refused in combat
 	entry.vfSwitch:SetAllPoints(entry.holder)
 	entry.vfSwitch:SetAlpha(0)
 	entry.vfClip, entry.aspect = AspectFrame(entry.vfSwitch)
@@ -1443,11 +1516,11 @@ end
 local function FeedMetaGlows()
 	local previewing = ns.IsPreview()
 	local heldOff = not ns.db.glowMetaDuringFree and ns.MetaClockLeft() > 0
-	local ready, readyErr = 1, nil
+	local ready, ready2, keep, readyErr = 1, 1, false, nil
 	if not previewing then
-		local ok, value = pcall(MetaReadyAlpha)
+		local ok, value, _, value2 = pcall(MetaReadyAlpha)
 		if ok then
-			ready = value
+			ready, ready2, keep = value, value2, KeepLast(value)
 		else
 			readyErr = value
 		end
@@ -1455,9 +1528,11 @@ local function FeedMetaGlows()
 	for _, entry in pairs(metaEntries) do
 		if entry.on then
 			SetSwitch(entry, entry.preview, previewing)
-			if ready ~= nil then
+			if not keep then
 				local ok, err = pcall(entry.readyGate.SetAlpha, entry.readyGate, ready)
-				entry.readyNote = not ok and tostring(err) or readyErr and tostring(readyErr) or nil
+				local ok2, err2 = pcall(entry.readyGate2.SetAlpha, entry.readyGate2, ready2)
+				entry.readyNote = not ok and tostring(err) or not ok2 and tostring(err2)
+					or readyErr and tostring(readyErr) or nil
 			end
 			-- Without a slot the stacks are unknown, so no glow rather than a constant one.
 			SetSwitch(entry, entry.vfSwitch, not previewing and not heldOff and entry.vf and entry.vf.container)
@@ -1542,12 +1617,13 @@ local function MetaGlowDebug(Show)
 	debugOut(("  Metamorphosis glow: %s, up to %d Voidfall stacks, during a free one %s, style %s"):format(
 		db.glowMetaEnabled and "on" or "off", MetaMax(), db.glowMetaDuringFree and "on" or "off",
 		tostring(db.glowMetaStyle)))
-	local okReady, ready, how = pcall(MetaReadyAlpha)
+	local okReady, ready, how, ready2 = pcall(MetaReadyAlpha)
 	local left = ns.MetaClockLeft()
 	debugOut(("    held off: Metamorphosis up by our casts %s; off-cooldown alpha %s"):format(
 		left > 0 and ("%s, %.1f s left"):format(db.glowMetaDuringFree and "no (glows during a free one)" or "yes", left)
 			or "no",
-		okReady and (ready == nil and "kept (global cooldown)" or ("%s (from %s)"):format(Show(ready), tostring(how)))
+		okReady and (KeepLast(ready) and ("kept (from %s)"):format(tostring(how))
+			or ("%s x %s (from %s)"):format(Show(ready), Show(ready2), tostring(how)))
 			or ("error " .. tostring(ready))))
 	local n = 0
 	for button, entry in pairs(metaEntries) do
@@ -1556,7 +1632,9 @@ local function MetaGlowDebug(Show)
 			local vf = entry.vf
 			debugOut(("    on %s%s: glow switch %s (holder %s, cooldown gate %s, clip shown %s), open width %s (0 = closed: Voidfall above the limit); Voidfall slot %s, Voidfall seen %s, clip on its text %s, stack text width %s; %s; aspect %s; problem %s%s"):format(
 				button:GetName() or "?", button:IsVisible() and "" or " (hidden)", Show(Ask(entry.vfSwitch, "GetAlpha")),
-				Show(entry.holder:GetAlpha()), Show(Ask(entry.readyGate, "GetAlpha")), Show(Ask(entry.vfClip, "IsVisible")),
+				Show(entry.holder:GetAlpha()),
+				Show(Ask(entry.readyGate, "GetAlpha")) .. " x " .. Show(Ask(entry.readyGate2, "GetAlpha")),
+				Show(Ask(entry.vfClip, "IsVisible")),
 				Show(Ask(entry.vfClip, "GetWidth")), vf and vf.container and "built" or "none", tostring(vf and vf.button ~= nil or false),
 				tostring(vf and vf.anchored or false), Show(Ask(vf and vf.text, "GetStringWidth")), ClipGeometry(entry),
 				AspectText(entry), tostring(vf and vf.note), EntryNotes(entry)))
@@ -1601,11 +1679,14 @@ end
 
 -- Untethered Rage: a free Metamorphosis ---------------------------------------------------------------------------------
 --
--- Untethered Rage (1270476) is a 12 s buff that lets you cast Metamorphosis while it is on cooldown; casting Metamorphosis
--- removes it (combat logs 2026-12-15, the user's Vengeance DH). It is free only then: with Metamorphosis ready, a cast is
--- a normal one, which starts the cooldown and still uses the buff up (reported 2026-12-16: "free meta is showing, i press
--- it and it cooldowns the initial meta ability"). So by default the icon and the bar glow show only while Metamorphosis
--- is on cooldown (urOnlyOnCooldown): an addon frame between each of them and its engine container takes the alpha of
+-- Untethered Rage (1270476) is a 12 s buff that lets you cast Metamorphosis without its cooldown; casting Metamorphosis
+-- removes it (combat logs 2026-12-15, the user's Vengeance DH). It never stacks (301 in the 12-15..12-18 logs, never two
+-- at once), and Metamorphosis itself is one charge (paid casts never under 69.5 s apart).
+-- On 2026-12-16 the user reported that pressing a free Meta with Metamorphosis ready started its cooldown, so the icon and
+-- the bar glow were shown only while Metamorphosis was on cooldown (urOnlyOnCooldown). The logs say otherwise: in all
+-- three clear cases (no paid cast in the 2 minutes before) the press used Untethered Rage and a paid Meta followed 12-25 s
+-- later. So with Metamorphosis ready a free one is a second Meta to press ("two stacks", the user, 2026-12-18), and the
+-- option is off by default; on, an addon frame between each display and its engine container takes the alpha of
 -- MetaReadyAlpha(true), fed ten times a second (FeedUntethered). Like the other buffs it is hidden from addon code in
 -- combat, so the engine draws both displays:
 --  * An icon with the time left, as the Voidfall icon: an aura container on a frame of ours, whose button the engine shows
@@ -1622,7 +1703,11 @@ end
 -- Any Demon Hunter spec: without the buff the engine shows nothing.
 
 local UNTETHERED_RAGE = 1270476
-local UR_DECIMALS, UR_LOW = 3, 3 -- the time shows tenths, in red, below 3 seconds
+-- The time shows tenths below 3 seconds and turns red below UR_WARN. 4 s is the last moment to hold a free one: in the
+-- 24 top Vengeance runs of 2026-12 (Warcraft Logs, +22 to +24) half were pressed within 2 s and 9 in 10 within 8 s of the
+-- 12, and 4 of 1,027 ran out; the user lost about 1 in 5 (26 of 129). The same UR_WARN starts the red countdown on the
+-- Metamorphosis bar buttons (urBarCountdown, see the bar glows below).
+local UR_DECIMALS, UR_WARN = 3, 4
 local PREVIEW_UR_TIME = "8"
 local urFrame, urUnlockBg, urEmpty, urPreview, urPreviewIcon, urPreviewTime, urPreviewGlow
 local urGate -- holds the icon's engine containers; its alpha is "Metamorphosis on cooldown" (see FeedUntethered)
@@ -1697,7 +1782,7 @@ local function InitUrButton(entry, button, style)
 
 	button:SetIcon(icon)
 	button:SetDurationCooldown(cooldown)
-	if timer and not (ns.RegisterTimerText and ns.RegisterTimerText(button, timer, UR_DECIMALS, UR_LOW)) then
+	if timer and not (ns.RegisterTimerText and ns.RegisterTimerText(button, timer, UR_DECIMALS, UR_WARN)) then
 		entry.note = "time text refused"
 	end
 
@@ -1862,7 +1947,11 @@ end
 -- Each rule lights the bar buttons of `spells` while one of its buffs (`auras`) is on you. The glow is made inside the
 -- engine's own button for the buff (see the Untethered Rage notes above), so the engine shows it exactly while the buff is
 -- up, in combat too.
---  * Untethered Rage: Metamorphosis is free, if it is on cooldown (`gated`: see the Untethered Rage notes above).
+--  * Untethered Rage: a free Metamorphosis (`gated`, by choice only while it is on cooldown: see the notes above). With
+--    `countdown` on (urBarCountdown) the bar buttons also get a red countdown in the last UR_WARN seconds: a duration text
+--    on the same engine button whose colour curve is transparent above UR_WARN, so the engine shows it only then, in
+--    combat too. The glow's animations cannot change with the time left (the engine plays them for the whole buff), so
+--    the countdown is the warning that it is about to run out.
 --  * Felfire Fist (talent): Infernal Strike places a Sigil of Flame where you land, out of combat or within 5 s of entering
 --    combat. Two buffs (combat logs 2026-12-15): 1265751 while out of combat (refreshed about every 5 s, so it is up the whole
 --    time between pulls) and 1265759, the 5 s window once combat starts; an Infernal Strike in it removes it and a Sigil of
@@ -1874,7 +1963,7 @@ local INFERNAL_STRIKE = 189110
 
 local AURA_GLOWS = {
 	{ key = "ur", name = "Untethered Rage", spellName = "Metamorphosis", spells = METAMORPHOSIS_IDS, on = "glowUrEnabled",
-		style = "glowUrStyle", color = "glowUrColor", gated = true,
+		style = "glowUrStyle", color = "glowUrColor", gated = true, countdown = "urBarCountdown",
 		auras = function()
 			return { UNTETHERED_RAGE }
 		end },
@@ -1896,7 +1985,7 @@ local function AuraGlowLook(rule, button)
 	local w, h = button:GetSize()
 	local c = db[rule.color]
 	return table.concat({ table.concat(rule.auras(db), ","), tostring(db[rule.style]), c.r, c.g, c.b, scale, bright, thick,
-		math.floor(w + 0.5), math.floor(h + 0.5) }, "|")
+		math.floor(w + 0.5), math.floor(h + 0.5), rule.countdown and db[rule.countdown] and 1 or 0 }, "|")
 end
 
 local function AuraGlowEntry(rule, button)
@@ -1916,12 +2005,60 @@ local function AuraGlowEntry(rule, button)
 	entry.preview:SetAllPoints(entry.holder)
 	entry.preview:SetAlpha(0)
 	entry.previewVisual = GlowVisual(entry.preview, button)
+	if rule.countdown then
+		-- What the countdown looks like in its last seconds, while previewing (the real one is the engine's).
+		local carrier = CreateFrame("Frame", nil, entry.preview)
+		carrier:SetAllPoints(entry.preview)
+		carrier:SetFrameLevel(entry.preview:GetFrameLevel() + 6)
+		entry.previewCountdown = carrier:CreateFontString(nil, "OVERLAY")
+		entry.previewCountdown:SetFont(ns.DEFAULT_FONT, 18, "THICKOUTLINE") -- a font before any text; sized in SyncAuraGlow
+		entry.previewCountdown:SetPoint("CENTER", button, "CENTER", 0, 0)
+		entry.previewCountdown:SetTextColor(1, 0.15, 0.15, 1)
+		entry.previewCountdown:SetText("3.2")
+	end
 	auraGlowEntries[rule.key][button] = entry
 	return entry
 end
 
 -- Runs once, in the engine button's creation window: the glow is made and styled, and its animations handed over.
-local function InitAuraGlowButton(slot, live, engineButton, barButton, style, color)
+-- The countdown's font size: about half the bar button's height, so it reads over the icon without hiding all of it.
+local function CountdownFontSize(barButton)
+	local h = barButton:GetHeight() or 0
+	return math.max(12, math.floor(h * 0.5 + 0.5))
+end
+
+-- The red countdown on a bar button (urBarCountdown), in the engine button's creation window.
+local function InitCountdown(slot, engineButton, barButton)
+	-- The duration source for the text: a cooldown that draws nothing (no swipe, edge, bling or numbers of its own).
+	local cooldown = CreateFrame("Cooldown", nil, engineButton, "CooldownFrameTemplate")
+	cooldown:SetAllPoints(barButton)
+	cooldown:SetReverse(true)
+	cooldown:SetDrawEdge(false)
+	cooldown:SetHideCountdownNumbers(true)
+	if cooldown.SetDrawSwipe then
+		cooldown:SetDrawSwipe(false)
+	end
+	if cooldown.SetDrawBling then
+		cooldown:SetDrawBling(false)
+	end
+	local carrier = CreateFrame("Frame", nil, engineButton) -- over the glow
+	carrier:SetAllPoints(barButton)
+	carrier:SetFrameLevel(engineButton:GetFrameLevel() + 20)
+	carrier:EnableMouse(false)
+	local text = carrier:CreateFontString(nil, "OVERLAY")
+	text:SetFont(ns.DEFAULT_FONT, CountdownFontSize(barButton), "THICKOUTLINE") -- before the engine writes into it
+	text:SetPoint("CENTER", barButton, "CENTER", 0, 0)
+	text:SetTextColor(1, 1, 1, 0)
+	engineButton:SetDurationCooldown(cooldown)
+	if ns.RegisterWarningText and ns.RegisterWarningText(engineButton, text, UR_DECIMALS, UR_WARN) then
+		slot.countdown = true
+	else
+		text:Hide()
+		slot.countdownNote = "countdown refused by the client (the glow still works)"
+	end
+end
+
+local function InitAuraGlowButton(slot, live, engineButton, barButton, style, color, countdown)
 	slot.button = engineButton
 	engineButton:SetAllPoints(live)
 	pcall(engineButton.SetMouseClickEnabled, engineButton, false)
@@ -1935,6 +2072,13 @@ local function InitAuraGlowButton(slot, live, engineButton, barButton, style, co
 	local visual = GlowVisual(engineButton, barButton)
 	StyleVisual(visual, barButton, style, color)
 	HandOverGroups(slot, engineButton, VisualGroups(visual, style))
+	if countdown then
+		-- Its own pcall: a refusal here must not cost the glow, which is already made and handed over.
+		local ok, err = pcall(InitCountdown, slot, engineButton, barButton)
+		if not ok then
+			slot.countdownNote = "countdown: " .. tostring(err)
+		end
+	end
 end
 
 local function BuildAuraGlowSlot(rule, entry, barButton, look)
@@ -1944,6 +2088,7 @@ local function BuildAuraGlowSlot(rule, entry, barButton, look)
 	local db = ns.db
 	local style, c = db[rule.style], db[rule.color]
 	local color = { r = c.r, g = c.g, b = c.b } -- a copy: the engine may make its button later, after another change
+	local countdown = rule.countdown and db[rule.countdown] and true or false
 	local ids = {}
 	for _, id in ipairs(rule.auras(db)) do
 		ids[id] = true
@@ -1961,7 +2106,7 @@ local function BuildAuraGlowSlot(rule, entry, barButton, look)
 		container:AddAuraSlot("auraglow" .. rule.key, "HELPFUL", {
 			candidateFilters = { includeSpellIDs = ids },
 			initializeFrame = function(engineButton)
-				local okInit, errInit = pcall(InitAuraGlowButton, slot, live, engineButton, barButton, style, color)
+				local okInit, errInit = pcall(InitAuraGlowButton, slot, live, engineButton, barButton, style, color, countdown)
 				if not okInit then
 					slot.note = tostring(errInit)
 				end
@@ -1999,6 +2144,10 @@ local function SyncAuraGlow(rule)
 		entry.on = true
 		ShowHolder(entry, true)
 		StyleVisual(entry.previewVisual, button, db[rule.style], db[rule.color])
+		if entry.previewCountdown then
+			entry.previewCountdown:SetFont(ns.DEFAULT_FONT, CountdownFontSize(button), "THICKOUTLINE")
+			entry.previewCountdown:SetShown(db[rule.countdown] and true or false)
+		end
 		SetSwitch(entry, entry.preview, previewing)
 		SetSwitch(entry, entry.live, not previewing)
 		local look = AuraGlowLook(rule, button)
@@ -2041,14 +2190,11 @@ local function FeedUntethered()
 		local ok, value, readHow = pcall(MetaReadyAlpha, true)
 		if not ok then
 			alpha, how = 1, "error: " .. tostring(value)
-		elseif value == nil then
-			alpha, how = nil, readHow -- only the global cooldown: keep the last
+		elseif KeepLast(value) then
+			return -- only the global cooldown: keep the last
 		else
-			alpha, how = value, readHow
+			alpha, how = value, readHow -- may be secret: only for SetAlpha
 		end
-	end
-	if alpha == nil then
-		return
 	end
 	urGateNote = how
 	if urGate then
@@ -2103,7 +2249,11 @@ local function UrDebug(Show)
 					tostring(slot and slot.button ~= nil or false), tostring(slot and slot.groups or 0),
 					slot and slot.unbound and " (the client refused them: played by us)" or "", Show(Ask(entry.live, "GetAlpha")),
 					rule.gated and (", gate alpha " .. Show(Ask(entry.gate, "GetAlpha"))) or "",
-					tostring(slot and slot.note or entry.gateNote), EntryNotes(entry)))
+					tostring(slot and (slot.note or slot.countdownNote) or entry.gateNote), EntryNotes(entry)))
+				if rule.countdown then
+					debugOut(("      countdown in the last %d s: %s"):format(UR_WARN, not db[rule.countdown] and "off"
+						or slot and slot.countdown and "registered" or tostring(slot and slot.countdownNote or "not built yet")))
+				end
 			end
 		end
 		if n == 0 then
@@ -2188,7 +2338,7 @@ end
 
 -- Entry points ---------------------------------------------------------------------------------------------------------
 
--- Shared with FieryBrand.lua, which loads after this file.
+-- Shared with FieryBrand.lua and ConsumeMagic.lua, which load after this file.
 ns.VengeanceKit = {
 	Guard = Guard,
 	UnlockBg = UnlockBg,
@@ -2196,6 +2346,9 @@ ns.VengeanceKit = {
 	StyleVisual = StyleVisual,
 	VisualGroups = VisualGroups,
 	HandOverGroups = HandOverGroups,
+	CooldownReading = CooldownReading,
+	CooldownTimeCurve = CooldownTimeCurve,
+	GCD_LONGEST = GCD_LONGEST,
 }
 
 function ns.ApplyVengeance()
@@ -2206,6 +2359,9 @@ function ns.ApplyVengeance()
 	ns.ApplyUntethered()
 	if ns.ApplyFieryBrandIcon then
 		ns.ApplyFieryBrandIcon()
+	end
+	if ns.ApplyConsumeMagic then
+		ns.ApplyConsumeMagic()
 	end
 end
 
@@ -2256,6 +2412,9 @@ function ns.VengeanceDebug()
 	if ns.FieryBrandIconDebug then
 		ns.FieryBrandIconDebug(Show, print)
 	end
+	if ns.ConsumeMagicDebug then
+		ns.ConsumeMagicDebug(Show, print)
+	end
 	local any = false
 	for _, st in ipairs(guards) do
 		if st.total > 0 then
@@ -2277,6 +2436,9 @@ function ns.InitVengeance()
 	InitUrIcon()
 	if ns.InitFieryBrandIcon then
 		ns.InitFieryBrandIcon()
+	end
+	if ns.InitConsumeMagic then
+		ns.InitConsumeMagic()
 	end
 	InitSoulGlows()
 	InitGlowSnapshots()

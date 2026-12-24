@@ -38,12 +38,13 @@ ns.MARKER_SIDES = {
 	{ key = "above", name = "Above the nameplate" },
 	{ key = "below", name = "Below the nameplate" },
 }
-local MARKER_ANCHORS = {
+ns.MARKER_ANCHORS = { -- used by ConsumeMagic.lua too
 	right = { "LEFT", "RIGHT", 6, 0 },
 	left = { "RIGHT", "LEFT", -6, 0 },
 	above = { "BOTTOM", "TOP", 0, 10 },
 	below = { "TOP", "BOTTOM", 0, -10 },
 }
+local MARKER_ANCHORS = ns.MARKER_ANCHORS
 
 -- What the panel shows while positioning or styling it.
 local SAMPLES = {

@@ -280,17 +280,38 @@ local content -- right-hand area that holds the pages
 local pages = {}
 local currentPage = "general"
 
--- A page fills the content area; panels are placed below its title and description.
+local PAGE_TOP = -72 -- where a page's panels start: room for the title and a description of two or three lines
+local DESCRIPTION_TOP = -32
+local DESCRIPTION_GAP = 8 -- least space between the description and the first panel
+
+-- A page fills the content area. Returns the frame its panels go on, placed at PAGE_TOP in it: that frame moves down when
+-- the description needs more room (its length, or a UI font that runs wide), so the text never runs into the panels.
 local function Page(key, title, description)
 	local f = CreateFrame("Frame", nil, content)
 	f:SetAllPoints()
 	f:Hide()
 	Label(f, title, 0, 0, "GameFontNormalHuge")
-	local d = Label(f, description, 0, -32, "GameFontHighlight")
-	d:SetPoint("TOPRIGHT", 0, -32)
+	local d = Label(f, description, 0, DESCRIPTION_TOP, "GameFontHighlight")
 	d:SetJustifyH("LEFT")
+
+	local body = CreateFrame("Frame", nil, f)
+	body:SetPoint("TOPLEFT")
+	body:SetPoint("BOTTOMRIGHT")
+	-- The text's height is known only once the page has its width, which the settings window gives it when it opens.
+	local function Fit()
+		local width = f:GetWidth()
+		if width < 1 then
+			return
+		end
+		d:SetWidth(width)
+		local bottom = DESCRIPTION_TOP - math.ceil(d:GetStringHeight()) - DESCRIPTION_GAP
+		body:SetPoint("TOPLEFT", 0, math.min(0, bottom - PAGE_TOP))
+	end
+	f:SetScript("OnShow", Fit)
+	f:SetScript("OnSizeChanged", Fit)
+
 	pages[key] = f
-	return f
+	return body
 end
 
 local function SelectPage(key)
@@ -339,8 +360,6 @@ local function NavItem(parent, key, label, y, isOn)
 end
 
 -- Pages ----------------------------------------------------------------------
-
-local PAGE_TOP = -72
 
 local function BuildGeneralPage()
 	local description = "Settings that are not tied to a single feature."
@@ -823,7 +842,7 @@ local function BuildGlowPage()
 			end, function(v)
 				ns.db.dhFieryBrandHold = v
 			end)
-		widgets.dhFieryBrandHoldSeconds = Slider(c, "Fiery Brand: seconds without glow after each cast, if the buff can't be followed (the buff lasts 12)",
+		widgets.dhFieryBrandHoldSeconds = Slider(c, "If the buff can't be followed: seconds without glow (it lasts 12)",
 			28, -114, 12, 30, 1, function()
 				return ns.db.dhFieryBrandHoldSeconds
 			end, function(v)
@@ -1207,7 +1226,7 @@ ns.SOUL_STYLES = {
 local function BuildSoulFragmentsPage()
 	local page = Page("souls", "Soul Fragments",
 		"Your Soul Fragments (Vengeance Demon Hunter) as a bar with one pip per fragment, or as the Soul Fragments icon with the count in its corner like a buff. Read from Soul Cleave's count, so it works in combat.")
-	local c = FeaturePanel(page, "sfEnabled", "Show the Soul Fragments", 525)
+	local c = FeaturePanel(page, "sfEnabled", "Show the Soul Fragments", 490)
 	local COL2 = 215
 	local barOpts, iconOpts
 
@@ -1243,10 +1262,10 @@ local function BuildSoulFragmentsPage()
 	BoundCheckbox(barOpts, "sfShowNumber", "Number next to the bar", 0, 0)
 	BoundCheckbox(barOpts, "sfFullHighlight", "Recolor when all are full", COL2, 0)
 	BoundSlider(barOpts, "sfPips", "Pips (most fragments you can hold)", 0, -40, 3, 6)
-	BoundSlider(barOpts, "sfWidth", "Bar width", 0, -90, 50, 600)
-	BoundSlider(barOpts, "sfHeight", "Bar height", 0, -140, 6, 60)
-	BoundSlider(barOpts, "sfGap", "Space between pips", 0, -190, 0, 20)
-	BoundSlider(barOpts, "sfFontSize", "Number size", 0, -240, 10, 72)
+	BoundSlider(barOpts, "sfWidth", "Bar width", 0, -84, 50, 600)
+	BoundSlider(barOpts, "sfHeight", "Bar height", 0, -128, 6, 60)
+	BoundSlider(barOpts, "sfGap", "Space between pips", 0, -172, 0, 20)
+	BoundSlider(barOpts, "sfFontSize", "Number size", 0, -216, 10, 72)
 	BoundColor(barOpts, "sfColor", "Color", 300, -40)
 	BoundColor(barOpts, "sfFullColor", "Color when full", 300, -100)
 
@@ -1269,7 +1288,7 @@ end
 local function BuildSoulGlowPage()
 	local page = Page("soulglow", "Fragment glows",
 		"Glows on your action bars (Vengeance): Spirit Bomb and Soul Cleave from the number of Soul Fragments you choose, and a glow of its own while Voidfall is at its ready stacks. The game itself decides, so it works in combat.")
-	local c = FeaturePanel(page, "glowSoulsEnabled", "Glow abilities from Soul Fragments", 505)
+	local c = FeaturePanel(page, "glowSoulsEnabled", "Glow abilities from Soul Fragments", 492)
 	local COL2 = 215
 
 	local function Section(y, title, enabledKey, voidKey, atKey, styleKey, colorKey)
@@ -1339,7 +1358,7 @@ end
 
 local function BuildUntetheredPage()
 	local page = Page("untethered", "Untethered Rage",
-		"Untethered Rage lets you cast Metamorphosis while it is on cooldown, for 12 seconds. With Metamorphosis ready, a cast is a normal one: it starts the cooldown and uses Untethered Rage up. An icon with the time left and a glow around it, and a glow on Metamorphosis on your action bars. The game itself shows them, so they work in combat. Open this window to see the icon's glow while you pick its look.")
+		"A free Metamorphosis for 12 seconds: an icon with the time left (red in the last 4 seconds) and a glow on your action bars. A press uses the free one first and keeps your normal one. Works in combat.")
 	local c = FeaturePanel(page, "urEnabled", "Show the Untethered Rage icon", 340)
 	local COL2 = 215
 	-- Two sliders to a row, narrowed so both fit with their values.
@@ -1370,42 +1389,100 @@ local function BuildUntetheredPage()
 	end)
 	g:SetPoint("TOPLEFT", c:GetParent(), "BOTTOMLEFT", 0, -12)
 	g:SetPoint("TOPRIGHT", c:GetParent(), "BOTTOMRIGHT", 0, -12)
-	g:SetHeight(100)
+	g:SetHeight(140)
 	widgets.glowUrEnabled = g.toggle
 	GlowStyleDropdown(g.content, "glowUrStyle", 0, 0)
 	widgets.glowUrColor = ColorSwatch(g.content, 200, 0, function()
 		return ns.db.glowUrColor
 	end)
+	BoundCheckbox(g.content, "urBarCountdown", "Red countdown on the buttons in the last 4 seconds", 0, -44)
 end
 
 local function BuildFieryBrandPage()
 	local page = Page("fierybrand", "Fiery Brand",
-		"A big Fiery Brand icon. The number in the corner is your charges: green with a spare one, yellow on your last, red with none (the icon then turns grey with a red border). The swipe and the small number at the top show when the next charge is back. While the Fiery Brand buff (your defensive) is on you, the icon glows and shows its time left in the middle. The game itself keeps that time, so it follows every change: each Burning Alive spread restarts the buff. Works in combat.")
-	local c = FeaturePanel(page, "fbEnabled", "Show the Fiery Brand icon", 390)
+		"A big icon with your charges (green spare, yellow last, red none) and the next charge's time. It glows gold while you can press it; the brand glow and the buff's time left show while the buff is on you. Works in combat.")
+	local c = FeaturePanel(page, "fbEnabled", "Show the Fiery Brand icon", 380)
 	local COL2 = 215
 	-- Two sliders to a row, narrowed so both fit with their values.
-	local function PairedSlider(key, label, x, y, minV, maxV)
-		BoundSlider(c, key, label, x, y, minV, maxV)
+	local function PairedSlider(parent, key, label, x, y, minV, maxV)
+		BoundSlider(parent, key, label, x, y, minV, maxV)
 		widgets[key]:SetWidth(150)
 	end
 	BoundCheckbox(c, "fbShowTimer", "Show the buff's time left", 0, 0)
 	BoundCheckbox(c, "fbCombatOnly", "Only show in combat", COL2, 0)
-	BoundCheckbox(c, "fbShowRecharge", "Show the next charge's time", 0, -30)
-	BoundCheckbox(c, "fbSwipe", "Recharge swipe", COL2, -30)
-	BoundCheckbox(c, "fbDimEmpty", "Grey icon, red border at 0", 0, -60)
-	BoundCheckbox(c, "fbBuffSwipe", "Swipe for the buff's time", COL2, -60)
-	PairedSlider("fbSize", "Icon size", 0, -100, 24, 128)
-	PairedSlider("fbTimerFontSize", "Buff time text size", COL2, -100, 8, 64)
-	PairedSlider("fbCountFontSize", "Charges text size", 0, -150, 8, 64)
-	PairedSlider("fbRechargeFontSize", "Next charge text size", COL2, -150, 8, 48)
+	BoundCheckbox(c, "fbShowRecharge", "Next charge's time (top left)", 0, -28)
+	BoundCheckbox(c, "fbSwipe", "Recharge swipe", COL2, -28)
+	BoundCheckbox(c, "fbEmptyBorder", "Thin red border at 0 charges", 0, -56)
+	Label(c, "At 0 charges:", COL2 + 4, -62, "GameFontHighlight")
+	widgets.fbEmptyLook = Dropdown(c, COL2 + 92, -58, 110, function()
+		return ns.FIERY_BRAND_EMPTY_LOOKS or {}
+	end, function(item)
+		return ns.db.fbEmptyLook == item.key
+	end, function(item)
+		ns.db.fbEmptyLook = item.key
+	end)
+	BoundCheckbox(c, "fbBuffSwipe", "Swipe for the buff's time", 0, -84)
+	PairedSlider(c, "fbSize", "Icon size", 0, -120, 24, 128)
+	PairedSlider(c, "fbTimerFontSize", "Buff time text size", COL2, -120, 8, 64)
+	PairedSlider(c, "fbCountFontSize", "Charges text size", 0, -164, 8, 64)
+	PairedSlider(c, "fbRechargeFontSize", "Next charge text size", COL2, -164, 8, 48)
 
-	BoundCheckbox(c, "fbGlow", "Glow around the icon while the buff is on you", 0, -204)
-	GlowStyleDropdown(c, "fbGlowStyle", 0, -238)
-	widgets.fbGlowColor = ColorSwatch(c, 200, -238, function()
+	BoundCheckbox(c, "fbGlow", "Brand glow while its buff is on you (pick a look unlike the gold one)", 0, -210)
+	GlowStyleDropdown(c, "fbGlowStyle", 0, -240)
+	widgets.fbGlowColor = ColorSwatch(c, 200, -240, function()
 		return ns.db.fbGlowColor
 	end)
-	PairedSlider("fbGlowScale", "Glow size (percent)", 0, -278, 100, 250)
-	PairedSlider("fbGlowBright", "Glow brightness (1-3)", COL2, -278, 1, 3)
+	PairedSlider(c, "fbGlowScale", "Glow size (percent)", 0, -278, 100, 250)
+	PairedSlider(c, "fbGlowBright", "Glow brightness (1-3)", COL2, -278, 1, 3)
+
+	-- The ready glow, as Fiery Brand's bar button glows (the Glow page).
+	local g = Panel(page, "Gold glow while you can press it", function()
+		return ns.db.fbReadyGlow
+	end, function(v)
+		ns.db.fbReadyGlow = v
+	end)
+	g:SetPoint("TOPLEFT", c:GetParent(), "BOTTOMLEFT", 0, -12)
+	g:SetPoint("TOPRIGHT", c:GetParent(), "BOTTOMRIGHT", 0, -12)
+	g:SetHeight(90)
+	widgets.fbReadyGlow = g.toggle
+	BoundCheckbox(g.content, "fbReadyGlowHold", "Not while its buff is on you", 0, 0)
+	BoundCheckbox(g.content, "fbReadyGlowBoth", "Only with both charges", COL2, 0)
+end
+
+local function BuildConsumeMagicPage()
+	local page = Page("consume", "Consume Magic",
+		"A big Consume Magic icon in the middle of the screen while an enemy in your pull has a buff you can remove and Consume Magic is ready. You don't need to target it: a smaller icon beside its nameplate shows which enemy to use it on. Enemy nameplates must be on.")
+	local c = FeaturePanel(page, "cmEnabled", "Show the Consume Magic icon", 250)
+	local COL2 = 230
+	local function KeyDropdown(key, x, y, items)
+		widgets[key] = Dropdown(c, x, y, 200, function()
+			return items or {}
+		end, function(item)
+			return ns.db[key] == item.key
+		end, function(item)
+			ns.db[key] = item.key
+		end)
+	end
+	BoundSlider(c, "cmSize", "Icon size", 0, 0, 40, 200)
+	widgets.cmSize:SetWidth(150)
+	Label(c, "Show it in", COL2, 0)
+	KeyDropdown("cmWhere", COL2, -18, ns.CONSUME_PLACES)
+	BoundSlider(c, "cmMarkerSize", "Nameplate icon size", 0, -56, 16, 80)
+	widgets.cmMarkerSize:SetWidth(150)
+	Label(c, "Show it for", COL2, -56)
+	KeyDropdown("cmFilter", COL2, -74, ns.CONSUME_FILTERS)
+	BoundCheckbox(c, "cmMarker", "Mark that enemy's nameplate", 0, -112)
+	KeyDropdown("cmMarkerSide", COL2, -114, ns.MARKER_SIDES)
+	widgets.cmStatus = Label(c, "", 0, -154, "GameFontHighlight")
+	widgets.cmStatus:SetPoint("TOPRIGHT", 0, -154)
+	widgets.cmStatus:SetJustifyH("LEFT")
+	widgets.cmStatus.Refresh = function(self)
+		if ns.KnowsConsumeMagic and ns.KnowsConsumeMagic() then
+			self:SetText("|cff33ff99Consume Magic is in your talents.|r")
+		else
+			self:SetText("|cffff6060Consume Magic is not in your talents, so the icon will not show.|r")
+		end
+	end
 end
 
 local function BuildFelfirePage()
@@ -1479,43 +1556,43 @@ local function BuildBoneShieldPage()
 		ns.db.bsLowFontSize = v
 	end)
 
-	widgets.bsShowStacks = Checkbox(c, "Show stack count", 300, 0, function()
+	widgets.bsShowStacks = Checkbox(c, "Show stack count", 258, 0, function()
 		return ns.db.bsShowStacks
 	end, function(v)
 		ns.db.bsShowStacks = v
 	end)
 
-	widgets.bsShowTimer = Checkbox(c, "Show time left", 300, -30, function()
+	widgets.bsShowTimer = Checkbox(c, "Show time left", 258, -30, function()
 		return ns.db.bsShowTimer
 	end, function(v)
 		ns.db.bsShowTimer = v
 	end)
 
-	widgets.bsSwipe = Checkbox(c, "Cooldown swipe on the icon", 300, -60, function()
+	widgets.bsSwipe = Checkbox(c, "Cooldown swipe on the icon", 258, -60, function()
 		return ns.db.bsSwipe
 	end, function(v)
 		ns.db.bsSwipe = v
 	end)
 
-	widgets.bsCombatOnly = Checkbox(c, "Only show in combat", 300, -90, function()
+	widgets.bsCombatOnly = Checkbox(c, "Only show in combat", 258, -90, function()
 		return ns.db.bsCombatOnly
 	end, function(v)
 		ns.db.bsCombatOnly = v
 	end)
 
-	widgets.bsWarnMissing = Checkbox(c, "Warn if missing in combat", 300, -120, function()
+	widgets.bsWarnMissing = Checkbox(c, "Warn if missing in combat", 258, -120, function()
 		return ns.db.bsWarnMissing
 	end, function(v)
 		ns.db.bsWarnMissing = v
 	end)
 
-	widgets.bsLowWarn = Checkbox(c, "\"REFRESH\" if low in combat", 300, -150, function()
+	widgets.bsLowWarn = Checkbox(c, "\"REFRESH\" if low in combat", 258, -150, function()
 		return ns.db.bsLowWarn
 	end, function(v)
 		ns.db.bsLowWarn = v
 	end)
 
-	widgets.bsVoice = Checkbox(c, "Say \"Refresh Bone Shield\"", 300, -180, function()
+	widgets.bsVoice = Checkbox(c, "Say \"Refresh Bone Shield\"", 258, -180, function()
 		return ns.db.bsVoice
 	end, function(v)
 		ns.db.bsVoice = v
@@ -1523,11 +1600,11 @@ local function BuildBoneShieldPage()
 	local voiceTest = ActionButton(c, "Test voice", 100, function()
 		ns.TestBoneSound()
 	end)
-	voiceTest:SetPoint("TOPLEFT", 304, -214)
+	voiceTest:SetPoint("TOPLEFT", 262, -214)
 
 	-- Where the message sits; dragging it while unlocked picks "Own place" by itself.
-	Label(c, "REFRESH position", 300, -252)
-	widgets.bsLowPlace = Dropdown(c, 300, -270, 190, function()
+	Label(c, "REFRESH position", 258, -252)
+	widgets.bsLowPlace = Dropdown(c, 258, -270, 175, function()
 		return ns.BONE_LOW_PLACES
 	end, function(item)
 		return ns.db.bsLowPlace == item.key
@@ -1535,8 +1612,8 @@ local function BuildBoneShieldPage()
 		ns.db.bsLowPlace = item.key
 	end)
 
-	Label(c, "REFRESH font", 300, -306)
-	widgets.bsLowFont = Dropdown(c, 300, -324, 190, GetFonts, function(item)
+	Label(c, "REFRESH font", 258, -306)
+	widgets.bsLowFont = Dropdown(c, 258, -324, 175, GetFonts, function(item)
 		return ns.db.bsLowFont == item.path
 	end, function(item)
 		ns.db.bsLowFont = item.path
@@ -1924,8 +2001,8 @@ local function BuildEnragePage()
 	end)
 
 	-- Beside the marker size, so a marker that collides with your raid markers is a one-click fix.
-	Label(c, "Marker position", 300, -112)
-	widgets.enrageMarkerSide = Dropdown(c, 300, -130, 190, function()
+	Label(c, "Marker position", 258, -112)
+	widgets.enrageMarkerSide = Dropdown(c, 258, -130, 175, function()
 		return ns.MARKER_SIDES
 	end, function(item)
 		return ns.db.enrageMarkerSide == item.key
@@ -1934,8 +2011,8 @@ local function BuildEnragePage()
 	end)
 
 	-- What the marker shows: only buffs you can Soothe, or any dispellable buff (the fallback if "mine" shows nothing).
-	Label(c, "Marker shows", 300, -56)
-	widgets.enrageMarkerFilter = Dropdown(c, 300, -74, 190, function()
+	Label(c, "Marker shows", 258, -56)
+	widgets.enrageMarkerFilter = Dropdown(c, 258, -74, 175, function()
 		return ns.MARKER_FILTERS
 	end, function(item)
 		return ns.db.enrageMarkerFilter == item.key
@@ -1951,7 +2028,7 @@ local function BuildEnragePage()
 	local test = ActionButton(c, "Test", 60, function()
 		SpeakOrReport("Soothe")
 	end)
-	test:SetPoint("TOPLEFT", 300, -172)
+	test:SetPoint("TOPLEFT", 258, -172)
 
 	-- Played by the game itself, so unlike the line above it also works in dungeon combat.
 	widgets.enrageVoice = Checkbox(c, "Say \"Enrage\" (works in dungeon combat)", 0, -200, function()
@@ -1962,7 +2039,7 @@ local function BuildEnragePage()
 	local testEnrage = ActionButton(c, "Test", 60, function()
 		ns.TestEnrageSound()
 	end)
-	testEnrage:SetPoint("TOPLEFT", 300, -202)
+	testEnrage:SetPoint("TOPLEFT", 258, -202)
 
 	widgets.enrageMarker = Checkbox(c, "Mark the mob's nameplate", 0, -230, function()
 		return ns.db.enrageMarker
@@ -2086,7 +2163,7 @@ local function BuildMainPanel()
 	local navY = -44
 	local function Nav(key, label, isOn)
 		NavItem(nav, key, label, navY, isOn)
-		navY = navY - 30
+		navY = navY - 28 -- the rows' own height: a Demon Hunter's list just clears the buttons below it
 	end
 
 	Nav("general", "General")
@@ -2144,6 +2221,9 @@ local function BuildMainPanel()
 		end)
 		Nav("fierybrand", "Fiery Brand", function()
 			return ns.db.fbEnabled
+		end)
+		Nav("consume", "Consume Magic", function()
+			return ns.db.cmEnabled
 		end)
 		Nav("felfire", "Felfire Fist", function()
 			return ns.db.glowFfEnabled
@@ -2212,6 +2292,7 @@ local function BuildMainPanel()
 		SafeBuild(BuildVoidfallPage, "BuildVoidfallPage")
 		SafeBuild(BuildUntetheredPage, "BuildUntetheredPage")
 		SafeBuild(BuildFieryBrandPage, "BuildFieryBrandPage")
+		SafeBuild(BuildConsumeMagicPage, "BuildConsumeMagicPage")
 		SafeBuild(BuildFelfirePage, "BuildFelfirePage")
 		SafeBuild(BuildSoulGlowPage, "BuildSoulGlowPage")
 		SafeBuild(BuildMetaGlowPage, "BuildMetaGlowPage")

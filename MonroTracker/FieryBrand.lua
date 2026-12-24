@@ -18,6 +18,12 @@ local ADDON_NAME, ns = ...
 --    the Untethered Rage icon is: its time left in the middle of the icon and a glow around it, shown by the client
 --    exactly while the buff is on you. The client keeps that time, so it follows every change: each Burning Alive spread
 --    restarts the buff at 12 s, and whatever else lengthens it is shown as it happens.
+--  * Two glows, clearly apart (asked for the same day): the gold ready glow (the bar's Blizzard proc) while you can press
+--    it, and once you have, the brand glow above (a thick border by default, its look on the page).
+--  * Ready glow: the icon glows while you can press Fiery Brand, as its bar button does: with a
+--    charge in hand (or both, by choice) and, by choice, not while a brand of yours is up. "Up" is what the bar glow uses
+--    (ns.FieryBrandUp, AbilityGlow.lua: the buff while it can be read, else the hold after each cast), and the glow is
+--    drawn through TrinketGlow.lua's buff gate (ns.SetOwnerGlow), which the client closes while the buff is on you.
 
 local FIERY_BRAND = 204021
 local FIERY_BRAND_BUFF = 207771
@@ -27,9 +33,10 @@ local CURVE_SPAN = 600 -- seconds the recharge countdown curve covers
 local TIME_DECIMALS = 3 -- the buff's time shows tenths below this many seconds
 local TIME_LOW = 3 -- and turns red below this many
 local REBUILD_DELAY = 0.5
-local EMPTY_EDGE = 3 -- px, the red border while no charge is left
+local EMPTY_EDGE = 2 -- px, the thin red border while no charge is left
 local FALLBACK_ICON = "Interface\\Icons\\INV_Misc_QuestionMark"
-local PREVIEW_CHARGES, PREVIEW_BUFF, PREVIEW_RECHARGE = 1, "8", "23"
+local PREVIEW_BUFF, PREVIEW_RECHARGE = "8", "23"
+local PREVIEW_PERIOD = 2 -- seconds each preview state shows: ready to press, a brand up, none left
 
 local COLOR_SPARE = { 0.35, 1, 0.35 } -- every charge in hand (a spare one, at two charges)
 local COLOR_LAST = { 1, 0.82, 0 } -- the last one
@@ -325,22 +332,84 @@ local function ClearRecharge()
 	rechargeText:SetText("")
 end
 
+-- The icon while no charge is left (fbEmptyLook): red or grey (the icon's own colours taken out, then tinted), or as it is.
+-- Asked for 2026-12-18: "something clearly visible like no stacks is available", red or grey.
+local EMPTY_TINTS = {
+	red = { 1, 0.15, 0.15 },
+	grey = { 0.6, 0.6, 0.6 },
+}
+ns.FIERY_BRAND_EMPTY_LOOKS = {
+	{ key = "red", name = "Red icon" },
+	{ key = "grey", name = "Grey icon" },
+	{ key = "none", name = "Icon as it is" },
+}
+
 local function SetEmpty(empty)
-	local dim = empty and ns.db.fbDimEmpty
-	icon:SetDesaturated(dim and true or false)
-	icon:SetVertexColor(dim and 0.6 or 1, dim and 0.6 or 1, dim and 0.6 or 1)
-	emptyBorder:SetShown(dim and true or false)
-	-- The swipe darkens the icon while nothing is in hand, and only edges it while a charge is.
-	recharge:SetSwipeColor(0, 0, 0, empty and 0.75 or 0.35)
+	local tint = empty and EMPTY_TINTS[ns.db.fbEmptyLook]
+	icon:SetDesaturated(tint and true or false)
+	if tint then
+		icon:SetVertexColor(tint[1], tint[2], tint[3])
+	else
+		icon:SetVertexColor(1, 1, 1)
+	end
+	emptyBorder:SetShown(empty and ns.db.fbEmptyBorder and true or false)
+	-- The swipe darkens the icon while nothing is in hand (less over a red or grey icon, so that colour still shows: right
+	-- after the last charge the swipe covers nearly all of it), and only edges it while a charge is.
+	recharge:SetSwipeColor(0, 0, 0, empty and (tint and 0.45 or 0.75) or 0.35)
 end
 
+-- Ready glow -----------------------------------------------------------------------------------------------------------
+
+-- Whether the icon should glow as ready: wanted, and why (for /mtr vengeancedebug).
+local function ReadyGlowWanted(count, max)
+	local db = ns.db
+	if not db.fbReadyGlow then
+		return false, "off"
+	end
+	if count == nil then
+		return false, "charges unknown"
+	end
+	local need = db.fbReadyGlowBoth and max or 1
+	if count < need then
+		return false, ("%d charge(s), %d needed"):format(count, need)
+	end
+	if db.fbReadyGlowHold and ns.FieryBrandUp then
+		local up, why = ns.FieryBrandUp()
+		if up then
+			return false, "a brand is up: " .. tostring(why)
+		end
+	end
+	return true, db.fbReadyGlowHold and "can press it (the client closes it while the buff is on you)" or "can press it"
+end
+
+local function SetReadyGlow(on)
+	last.glowOn = on
+	if not ns.SetOwnerGlow then
+		last.glowKind = "nothing to draw it (TrinketGlow.lua not loaded)"
+		return
+	end
+	local ok, kind = pcall(ns.SetOwnerGlow, frame, on, ns.db.fbReadyGlowHold and FIERY_BRAND_BUFF or nil)
+	last.glowKind = ok and kind or ("error: " .. tostring(kind))
+end
+
+-- While you place or style the icon: three states in turn, PREVIEW_PERIOD seconds each. Ready to press (both charges,
+-- the ready glow), a brand up (its time and glow, one charge left and the next one coming), and none left (red 0, grey
+-- icon, red border, the next one coming).
 local function ShowPreview()
-	countText:SetText(PREVIEW_CHARGES)
-	countText:SetTextColor(unpack(COLOR_LAST))
+	local db = ns.db
+	local phase = math.floor(GetTime() / PREVIEW_PERIOD) % 3
+	local branded = phase == 1
+	local count = phase == 0 and 2 or phase == 1 and 1 or 0
+	countText:SetText(count)
+	countText:SetTextColor(unpack(CountColor(count, 2)))
 	countText:Show()
-	SetEmpty(false)
+	SetEmpty(count == 0)
 	recharge:Clear()
-	rechargeText:SetText(ns.db.fbShowRecharge and PREVIEW_RECHARGE or "")
+	rechargeText:SetText(count < 2 and db.fbShowRecharge and PREVIEW_RECHARGE or "")
+	previewTime:SetShown(branded and db.fbShowTimer)
+	previewGlow:SetShown(branded and db.fbGlow)
+	SetReadyGlow(count > 0 and not branded and db.fbReadyGlow)
+	last.glowWhy = "preview"
 end
 
 local function Feed()
@@ -360,6 +429,9 @@ local function Feed()
 		end
 	end
 	last.count, last.max, last.how = count, max, how
+	local want, why = ReadyGlowWanted(count, max)
+	last.glowWhy = why
+	SetReadyGlow(want)
 	if count == nil then
 		countText:Hide()
 		SetEmpty(false)
@@ -443,9 +515,7 @@ function ns.ApplyFieryBrandIcon()
 	recharge:SetDrawSwipe(db.fbSwipe and true or false)
 	swipeDirty = true
 	previewTime:SetFont(ns.DEFAULT_FONT, db.fbTimerFontSize, "THICKOUTLINE")
-	previewTime:SetShown(db.fbShowTimer)
-	preview:SetShown(previewing)
-	previewGlow:SetShown(previewing and db.fbGlow)
+	preview:SetShown(previewing) -- what shows on it, ShowPreview decides
 	if previewing and db.fbGlow and kit then
 		kit.StyleVisual(previewGlow, frame, db.fbGlowStyle, db.fbGlowColor, GlowLook())
 	end
@@ -495,7 +565,9 @@ function ns.InitFieryBrandIcon()
 
 	local borderFrame = CreateFrame("Frame", nil, frame)
 	borderFrame:SetAllPoints()
-	borderFrame:SetFrameLevel(frame:GetFrameLevel() + 2)
+	-- Over every glow (the engine's brand glow, the ready glow at +10), under the numbers: right after the last charge is
+	-- spent the brand glow is up, and the border must still show.
+	borderFrame:SetFrameLevel(frame:GetFrameLevel() + 15)
 	emptyBorder = borderFrame
 	emptyBorder.edges = {}
 	for i = 1, 4 do
@@ -578,6 +650,9 @@ function ns.FieryBrandIconDebug(Show, out)
 		tostring(ns.ChargeNote and ns.ChargeNote(FIERY_BRAND) or "none")))
 	out(("    next charge: %s; timer object %s, countdown curve %s"):format(tostring(last.recharge),
 		tostring(C_Spell.GetSpellChargeDuration ~= nil), curve and "made" or tostring(curveNote or "not needed yet")))
+	out(("    ready glow: %s (both charges only %s, not while a brand is up %s); now %s: %s; drawn as %s"):format(
+		db.fbReadyGlow and "on" or "off", tostring(db.fbReadyGlowBoth), tostring(db.fbReadyGlowHold),
+		last.glowOn and "ON" or "off", tostring(last.glowWhy), tostring(last.glowKind)))
 	local ok, aura = pcall(C_UnitAuras.GetPlayerAuraBySpellID, FIERY_BRAND_BUFF)
 	out(("    buff %d: %s; engine display %s (%s); button made %s (%d times); glow %s, animations handed over %s%s; problem: %s"):format(
 		FIERY_BRAND_BUFF, not ok and "error" or aura == nil and "not on you (or hidden)" or "ON YOU",

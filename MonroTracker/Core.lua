@@ -177,7 +177,7 @@ ns.defaults = {
 	urGlowColor = { r = 0.35, g = 1, b = 0.25 },
 	urGlowScale = 140, -- the icon glow's own size, percent of the icon (the bar glows use glowSoulScale)
 	urGlowBright = 2, -- 1-3 stacked copies, brighter
-	urOnlyOnCooldown = true, -- icon and Metamorphosis glow only while Metamorphosis is on cooldown (only then is the cast free)
+	urOnlyOnCooldown = false, -- icon and Metamorphosis glow only while Metamorphosis is on cooldown (off: a free one with Meta ready is a second Meta)
 	urX = 134,
 	urY = -110,
 	fbEnabled = true, -- Vengeance: Fiery Brand icon: charges (green spare, yellow last, red none), the next charge, and the time left on its buff (your defensive)
@@ -188,19 +188,33 @@ ns.defaults = {
 	fbTimerFontSize = 24,
 	fbBuffSwipe = false, -- a swipe for the buff's time too (the recharge already has one)
 	fbSwipe = true, -- recharge swipe: dark with no charge left, light with one
-	fbShowRecharge = true, -- seconds until the next charge, top left
+	fbShowRecharge = true, -- seconds until the next charge comes back, top left
 	fbRechargeFontSize = 14,
-	fbDimEmpty = true, -- grey icon and red border while no charge is left
-	fbGlow = true, -- a glow around the icon while the buff is on you
-	fbGlowStyle = "proc", -- one of ns.SOUL_GLOW_STYLES (Vengeance.lua)
-	fbGlowColor = { r = 1, g = 0.55, b = 0.1 },
+	fbEmptyLook = "red", -- the icon while no charge is left: "red", "grey" or "none" (FieryBrand.lua)
+	fbEmptyBorder = true, -- thin red border while no charge is left (over the glows)
+	fbGlow = true, -- a glow around the icon while the buff is on you (a brand of yours is up)
+	fbGlowStyle = "frame", -- one of ns.SOUL_GLOW_STYLES (Vengeance.lua); a thick border, unlike the gold ready glow
+	fbGlowColor = { r = 1, g = 0.45, b = 0 },
 	fbGlowScale = 140,
 	fbGlowBright = 2,
+	fbReadyGlow = true, -- the icon glows while you can press Fiery Brand, as its bar button does
+	fbReadyGlowBoth = false, -- ...only with both charges in hand
+	fbReadyGlowHold = true, -- ...and not while a brand of yours is up (the buff on you; the client closes the glow)
 	fbX = -210,
 	fbY = -110,
+	cmEnabled = true, -- Demon Hunter: big Consume Magic icon while an enemy in the pull has a buff you can remove and it is ready (ConsumeMagic.lua)
+	cmSize = 96,
+	cmWhere = "best", -- best: the dungeons where the top players use it | all: every dungeon
+	cmFilter = "mine", -- mine: buffs the game says you can remove | any: every removable buff, enrages too
+	cmMarker = true, -- a small one beside that enemy's nameplate
+	cmMarkerSize = 36,
+	cmMarkerSide = "left", -- right | left | above | below the nameplate
+	cmX = 0,
+	cmY = 60,
 	glowUrEnabled = true, -- Metamorphosis glows on the action bars while Untethered Rage is up
 	glowUrStyle = "proc",
 	glowUrColor = { r = 0.35, g = 1, b = 0.25 },
+	urBarCountdown = true, -- a red countdown on the Metamorphosis bar buttons in the last 4 s of Untethered Rage (UR_WARN, Vengeance.lua)
 	glowFfEnabled = true, -- Infernal Strike glows while a Felfire Fist buff is on you (it would place a Sigil of Flame)
 	glowFfStyle = "proc",
 	glowFfColor = { r = 1, g = 0.45, b = 0.1 },
@@ -313,6 +327,56 @@ eventFrame:SetScript("OnEvent", function(self, event, arg1)
 		old.enrageSpellMarker = nil
 		-- 2026-12-16: the Felfire Fist glow watches both of its buffs; its "also out of combat" option is gone.
 		old.glowFfOutOfCombat = nil
+		-- 2026-12-18: the Untethered Rage icon was hidden while Metamorphosis was ready (urOnlyOnCooldown, on by default),
+		-- on the belief that a press then used both. The combat logs show it uses the free one and keeps the charge, so
+		-- that is a second Meta to press; the option is now off by default and every saved "on" goes back to it, once.
+		if not old.urShowWhileReadyV2 then
+			old.urShowWhileReadyV2 = true
+			old.urOnlyOnCooldown = nil
+		end
+		-- 2026-12-18: the Fiery Brand icon's glow while a brand is up first defaulted to an orange Blizzard proc, too
+		-- close to the gold ready glow (the user wants the two clearly apart); it now defaults to a thick border. A look
+		-- still at that first default moves to the new one, once.
+		if not old.fbActiveLookV2 then
+			old.fbActiveLookV2 = true
+			if old.fbGlowStyle == "proc" then
+				old.fbGlowStyle = nil
+			end
+			local c = old.fbGlowColor
+			if type(c) == "table" and c.r == 1 and c.g == 0.55 and c.b == 0.1 then
+				old.fbGlowColor = nil
+			end
+		end
+		-- 2026-12-18: "Grey icon at 0 charges" (fbDimEmpty) became a choice of red, grey or as it is, red by default; a
+		-- grey icon switched off stays as it is.
+		if old.fbDimEmpty ~= nil then
+			if old.fbDimEmpty == false and old.fbEmptyLook == nil then
+				old.fbEmptyLook = "none"
+			end
+			old.fbDimEmpty = nil
+		end
+		-- 2026-12-18: Metamorphosis on the Glow page lit its bar buttons gold with 44 s of cooldown left (screenshot): its
+		-- tracker had measured the recharge at 11.6 s (it is about 70 s; the client said the recharge stopped while the
+		-- cooldown went on). The Vengeance page's Metamorphosis and Untethered Rage glows already cover it, so it leaves the
+		-- Demon Hunter list, once, and the wrong length goes with it (it can be added back and is then measured again).
+		if not old.dhMetaOffGlowList then
+			old.dhMetaOffGlowList = true
+			local list = type(old.glowSpells) == "table" and old.glowSpells.DEMONHUNTER
+			if type(list) == "table" then
+				for i = #list, 1, -1 do
+					local e = list[i]
+					if type(e) == "table" and (e.spellID == 187827 or e.spellID == 191427) then
+						table.remove(list, i)
+					end
+				end
+			end
+			if type(old.rechargeLearned) == "table" then
+				old.rechargeLearned[187827] = nil
+			end
+			if type(old.cooldownMemory) == "table" then
+				old.cooldownMemory["spell:187827"] = nil
+			end
+		end
 		ApplyDefaults(MonroTrackerDB, ns.defaults)
 		ns.db = MonroTrackerDB
 		if ns.InitDisplay then
@@ -341,7 +405,7 @@ function ns.PrintHelp()
 	print("  /mtr extdefdebug - show whether the external defensives display is built and what is switched on")
 	print("  /mtr rpdebug - show what the client reports for the runic power bar and its glow")
 	print("  /mtr cpdebug - show what the client reports for the combo point bar")
-	print("  /mtr vengeancedebug - show what the Fury, Soul Fragments, Voidfall, Untethered Rage and Felfire Fist displays read (and which Voidfall IDs are on you)")
+	print("  /mtr vengeancedebug - show what the Fury, Soul Fragments, Voidfall, Untethered Rage, Felfire Fist and Consume Magic displays read (and which Voidfall IDs are on you)")
 	print("  /mtr energydebug - show what the client reports for the energy bar and where its split line is")
 	print("  /mtr enragelog [clear|on|off] - the enrage panel notes what the client returns in combat; saved on /reload")
 end

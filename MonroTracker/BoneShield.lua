@@ -166,6 +166,54 @@ end
 
 ns.RegisterTimerText = RegisterTimerText -- also used by ExternalDefensives.lua
 
+-- Red below `below` seconds left and fully transparent from there on, so the text is a warning that the engine shows only
+-- in the last seconds (the remaining time stays hidden from addon code in combat; the engine evaluates the curve).
+local function WarnColor(below)
+	if below <= 0 or not (C_CurveUtil and C_CurveUtil.CreateColorCurve and Enum.LuaCurveType and CreateColor) then
+		return nil
+	end
+	local ok, curve = pcall(function()
+		local c = C_CurveUtil.CreateColorCurve()
+		c:SetType(Enum.LuaCurveType.Step)
+		c:AddPoint(0, CreateColor(1, 0.15, 0.15, 1))
+		c:AddPoint(below, CreateColor(1, 1, 1, 0))
+		return c
+	end)
+	if not ok then
+		return nil
+	end
+	local property = Enum.DurationTextBindingProperty and Enum.DurationTextBindingProperty.RemainingDuration
+	if property == nil then
+		property = 0
+	end
+	return { curve = curve, property = property }
+end
+
+-- Like RegisterTimerText, but with no fallback: without the colour curve the text would show all the time, so a refusal
+-- returns false and the caller hides the font string.
+local function RegisterWarningText(button, fontString, decimals, below)
+	local color = WarnColor(below)
+	if not color then
+		return false
+	end
+	local formatter = TimeFormatter(decimals)
+	local opts
+	if C_DurationUtil and C_DurationUtil.CreateDurationTextBinding then
+		local binding = C_DurationUtil.CreateDurationTextBinding()
+		if formatter then
+			binding:SetFormatter(formatter)
+		end
+		binding:SetUpdateInterval(0.1)
+		opts = { binding = binding }
+	else
+		opts = { textFormatter = formatter }
+	end
+	opts.textColor = color
+	return (pcall(button.SetDurationText, button, fontString, opts))
+end
+
+ns.RegisterWarningText = RegisterWarningText -- the last seconds of Untethered Rage on the Metamorphosis bar buttons (Vengeance.lua)
+
 -- The engine display ---------------------------------------------------------------------------------------------------
 
 -- Runs once per button, while the engine still lets addon code touch it. `entry` receives the button.
