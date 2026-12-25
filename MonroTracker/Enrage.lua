@@ -511,7 +511,7 @@ local MARKER_MAX_ICONS = 2
 local MARKER_MIN_WIDTH = 4 -- an empty container is 1x1; with an icon in it, it is as wide as the icon
 local NO_UNIT = "none"
 
--- unit token -> { frame = the aura container drawing that nameplate's marker, size, filter, plate, side, shown }
+-- unit token -> { frame = the aura container drawing that nameplate's marker, size, filter, plate, side, shown, shownAt }
 local containers = {}
 local markerError -- why the engine marker could not be built, for /mtr enragedebug
 local markerFailedAt = -math.huge
@@ -640,6 +640,9 @@ function ShowMarker(unit)
 		return
 	end
 	local size, filter = ns.db.enrageMarkerSize, MarkerFilter()
+	if m.size ~= size or m.filter ~= filter then
+		HideMarker(unit) -- shown again below: that is what makes the game apply the change (see RefreshMarker)
+	end
 	if m.size ~= size then
 		Guard(c.SetAuraGroupLayout, c, MARKER_GROUP, GroupLayout(size))
 		m.size = size
@@ -661,7 +664,7 @@ function ShowMarker(unit)
 		m.plate, m.side = plate, side
 	end
 	if not m.shown and Guard(c.Show, c) then
-		m.shown = true
+		m.shown, m.shownAt = true, GetTime()
 	end
 end
 
@@ -678,15 +681,17 @@ function HideMarker(unit)
 end
 
 -- A nameplate token now belongs to a different mob: the container only sees the token string, which has not changed, so
--- it has to be pointed at nobody and back to notice.
+-- it has to be pointed at nobody and back to notice. That alone only marks it as out of date: it goes on showing the last
+-- mob's buffs until the new one's change (MiniAuras notes the same). Being shown again makes the game read them at once, so
+-- it is hidden here and the scan that follows shows it.
 local function RefreshMarker(unit)
 	local m = containers[unit]
 	if m then
+		HideMarker(unit)
 		Guard(function()
 			m.frame:SetUnit(NO_UNIT)
 			m.frame:SetUnit(unit)
 		end)
-		m.plate = nil
 	end
 end
 
@@ -704,6 +709,9 @@ function MarkerShowsAura(unit)
 	local m = containers[unit]
 	if not m or not m.shown or MarkerFilter() ~= "mine" then
 		return false
+	end
+	if m.shownAt == GetTime() then
+		return false -- shown in this very frame: the game sizes it at the end of it, until then the size is the last mob's
 	end
 	local ok, width = pcall(m.frame.GetWidth, m.frame)
 	return ok and type(width) == "number" and not IsSecret(width) and width > MARKER_MIN_WIDTH

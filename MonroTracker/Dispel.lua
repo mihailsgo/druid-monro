@@ -239,6 +239,7 @@ local witnesses = {}
 local witnessFailedAt = -math.huge
 local witnessBuilds = 0
 local witnessError
+local refreshedAt -- GetTime() of the last RefreshWitnesses, which is the same for a whole frame
 
 local function WitnessInit(button)
 	local icon = button:CreateTexture(nil, "BACKGROUND")
@@ -307,14 +308,19 @@ local function WitnessWidth(unit, t)
 	end
 end
 
--- A member's roster slot can change hands while the token stays; the container only sees the token string.
+-- A member's roster slot can change hands while the token stays; the container only sees the token string. Pointing it at
+-- nobody and back only marks it as out of date, and it would keep the last member's debuffs until the new one's change
+-- (MiniAuras notes the same); being hidden and shown again makes the game read them at once.
 local function RefreshWitnesses()
 	for key, c in pairs(witnesses) do
 		local unit = key:match("^(.-):")
+		pcall(c.Hide, c)
 		pcall(function()
 			c:SetUnit(NO_UNIT)
 			c:SetUnit(unit)
 		end)
+		pcall(c.Show, c)
+		refreshedAt = GetTime()
 	end
 end
 
@@ -382,6 +388,9 @@ local function Enabled()
 end
 
 local function Update()
+	if refreshedAt == GetTime() then
+		return -- the containers get their new size at the end of this frame; the ticker looks again within half a second
+	end
 	lastScan = GetTime()
 	witnessBuilds = 0
 	wipe(scanReport)

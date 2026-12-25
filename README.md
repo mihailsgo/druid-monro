@@ -349,12 +349,14 @@ none of them is read by Lua:
   - **The game draws it, not the addon.** In dungeon combat an addon cannot read an enemy's buffs. Each enemy nameplate in the
     fight has engine aura containers whose buttons show while the enemy has a buff the game says you can remove
     (`RAID_PLAYER_DISPELLABLE`); one button lies in the middle of the screen, one beside the nameplate. The addon only hides
-    them while Consume Magic is on cooldown, which it can read.
+    them out of combat and while Consume Magic is on cooldown, which it can read, and switches off the containers that have
+    no enemy to watch.
   - So the icon **cannot tell buffs apart**: it shows for every buff you can remove, not only the well-known ones. In Ruby Life
     Pools, removing Stormcloud Barrier makes the Primal Thundercloud explode on a random player, so not several at once.
   - **Show it for**: "Buffs I can remove", or "Any removable buff" (enrages too) in case the first shows nothing in game.
   - `/mtr vengeancedebug` prints whether it is watching and which nameplates; a record of each fight is saved in
-    `MonroTrackerDB.consumeDiag`. Not tested in game yet (2026-12-24).
+    `MonroTrackerDB.consumeDiag`. First seen in game on 2026-12-25: the icon was on at the entrance of Kings' Rest with no
+    enemy around. Fixed the same day, not yet tested in a fight.
 - **Glow styles** (every Vengeance glow): Blizzard proc, pulsing border, thick border, proc + thick border, and
   flashing border (the soft and thick borders blinking hard, four times a second).
 - **Felfire Fist** (own sidebar entry): with this talent Infernal Strike places a Sigil of Flame where you land, out of

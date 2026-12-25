@@ -14,9 +14,14 @@ local ADDON_NAME, ns = ...
 --    spells does not work here: both are compared with buff data that is hidden on enemies in a dungeon. So the icon shows
 --    for every buff the game says you can remove, not only for the ones listed at DUNGEONS.
 --  * "Ready" is the alpha of the frame that holds all the containers: the engine's buttons refuse addon calls in combat,
---    a plain parent of theirs does not. Whether Consume Magic is on cooldown is told even in combat.
+--    a plain parent of theirs does not. Whether Consume Magic is on cooldown is told even in combat. Out of combat that
+--    alpha is always 0.
 --  * A container only sees the nameplate's token ("nameplate7"), and tokens are handed on to other mobs, so it is pointed
 --    at nobody and back each time a nameplate appears.
+--  * A container without a mob is switched off and hidden (Park). Left on, the icon lit up at the entrance of Kings' Rest
+--    with nobody to fight (2026-12-25): pointed at "none" it probably hears of everyone's buffs. Switching off alone is
+--    not enough, a slot then keeps its last state (Plater notes the same), and only showing a container makes the game
+--    read its unit's buffs at once: after an addon's SetUnit it may wait for the next change (MiniAuras).
 -- Enemies need their nameplate shown. Mobs that are not in the fight are left out, so packs further on do not count.
 
 local CONSUME_MAGIC = 278326
@@ -158,8 +163,23 @@ local function InitButton(button, area, edge)
 	kit.HandOverGroups({}, button, { Draw(button, edge) })
 end
 
+-- Every call on its own: one the client refuses must not cost the others.
+local function Park(container)
+	Try(container.SetEnabled, container, false)
+	Try(container.Hide, container)
+	Try(container.SetUnit, container, NO_UNIT)
+end
+
+-- Shown last: that is what makes the game read the buffs the mob already has.
+local function Watch(container, unit)
+	Try(container.SetUnit, container, unit)
+	Try(container.SetEnabled, container, true)
+	Try(container.Show, container)
+end
+
 local function BuildContainer(area, filter, edge)
 	local c = CreateFrame("AuraContainer", nil, gate, "CustomAuraContainerTemplate")
+	Park(c)
 	c:SetPoint("CENTER", area, "CENTER")
 	c:SetSize(1, 1)
 	c:AddAuraSlot(SLOT, filter, {
@@ -170,7 +190,6 @@ local function BuildContainer(area, filter, edge)
 			end
 		end,
 	})
-	c:SetUnit(NO_UNIT)
 	return c
 end
 
@@ -202,18 +221,13 @@ local function Build(i)
 	return entry
 end
 
-local function Point(container, unit)
-	container:SetUnit(unit)
-	container:UpdateAllAuras()
-end
-
 local function Bind(entry, unit)
 	if entry.bound then
 		return
 	end
 	entry.bound = true
 	diag.binds = diag.binds + 1
-	Try(Point, entry.big, unit)
+	Watch(entry.big, unit)
 	if not ns.db.cmMarker then
 		return
 	end
@@ -226,7 +240,7 @@ local function Bind(entry, unit)
 		entry.holder:ClearAllPoints()
 		entry.holder:SetPoint(a[1], plate, a[2], a[3], a[4])
 	end) then
-		Try(Point, entry.mark, unit)
+		Watch(entry.mark, unit)
 	end
 end
 
@@ -235,8 +249,8 @@ local function Unbind(entry)
 		return
 	end
 	entry.bound = nil
-	Try(entry.big.SetUnit, entry.big, NO_UNIT)
-	Try(entry.mark.SetUnit, entry.mark, NO_UNIT)
+	Park(entry.big)
+	Park(entry.mark)
 end
 
 local function UnbindAll()
@@ -293,10 +307,12 @@ local function FeedGate()
 		return
 	end
 	local alpha, how = ReadyAlpha(GetTime())
-	gate:SetAlpha(alpha)
 	diag.ready = how
 	if ns.InCombat() then
+		gate:SetAlpha(alpha) -- may be secret: only handed on, never tested
 		diag.readings[how] = (diag.readings[how] or 0) + 1
+	else
+		gate:SetAlpha(0)
 	end
 end
 
@@ -384,7 +400,7 @@ function ns.InitConsumeMagic()
 	preview:SetAllPoints()
 	Draw(preview, BIG_EDGE):Play()
 	preview:Hide()
-	-- Holds everything the engine draws; its alpha is "Consume Magic is ready".
+	-- Holds everything the engine draws; its alpha is "in combat and Consume Magic is ready".
 	gate = CreateFrame("Frame", nil, UIParent)
 	gate:SetAllPoints(UIParent)
 	gate:SetFrameStrata("HIGH")
