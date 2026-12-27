@@ -232,6 +232,19 @@ ns.defaults = {
 	edX = -260,
 	edY = 40,
 
+	potEnabled = true, -- one icon per combat potion in your bags, glowing while you can drink it (Potions.lua)
+	potSize = 48,
+	potGlow = true,
+	potShowCount = true, -- how many you have, bottom right
+	potCountFontSize = 16,
+	potShowTimer = true, -- the cooldown's time left, in the middle
+	potTimerFontSize = 18,
+	potCombatOnly = false,
+	potInstanceOnly = false, -- only in dungeons, raids and scenarios (delves)
+	potShow = {}, -- Use: spell -> true/false, for potions switched on or off by hand (unset: the combat potions are shown)
+	potX = 210,
+	potY = -110,
+
 	enrageEnabled = true, -- Druid only: panel listing the mobs that are enraged right now, i.e. where to cast Soothe
 	enrageSay = true, -- say "Soothe" when a mob enrages
 	enrageVoice = true, -- the game plays "Enrage" when a Season 2 enrage (e.g. Mother's Wrath) lands on a nameplate mob; works in dungeon combat
@@ -403,6 +416,7 @@ function ns.PrintHelp()
 	print("  /mtr dispeldebug - show what the client lets the dispel callout read on each group member")
 	print("  /mtr bonedebug - show what the Bone Shield tracker reads, whether the engine display is built and the state of its warning and voice")
 	print("  /mtr extdefdebug - show whether the external defensives display is built and what is switched on")
+	print("  /mtr potiondebug - show the potions found in your bags and what the client reports for their cooldowns")
 	print("  /mtr rpdebug - show what the client reports for the runic power bar and its glow")
 	print("  /mtr absorbdebug - show what the client reports for the absorb icon")
 	print("  /mtr cpdebug - show what the client reports for the combo point bar")
@@ -463,6 +477,8 @@ SlashCmdList["MONROTRACKER"] = function(msg)
 		ns.BoneShieldDebug()
 	elseif cmd == "extdefdebug" then
 		ns.ExtDefDebug()
+	elseif cmd == "potiondebug" then
+		ns.PotionDebug()
 	elseif cmd == "rpdebug" then
 		ns.RunicPowerDebug()
 	elseif cmd == "cpdebug" then

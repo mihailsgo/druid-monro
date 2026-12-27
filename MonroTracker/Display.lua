@@ -165,6 +165,9 @@ function ns.Apply()
 	if ns.ApplyExtDef then
 		ns.ApplyExtDef()
 	end
+	if ns.ApplyPotions then
+		ns.ApplyPotions()
+	end
 	if ns.ApplyAbsorb then
 		ns.ApplyAbsorb()
 	end
@@ -253,6 +256,9 @@ function ns.InitDisplay()
 	end
 	if ns.InitExtDef then
 		ns.InitExtDef()
+	end
+	if ns.InitPotions then
+		ns.InitPotions()
 	end
 	if ns.InitAbsorb then
 		ns.InitAbsorb()

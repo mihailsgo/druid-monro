@@ -4,14 +4,14 @@ World of Warcraft addon: ability trackers, ability glow, absorb icon, trinket re
 
 It also has a runic power bar and a Bone Shield tracker for Death Knights, and Fury, Soul Fragments, Voidfall, Untethered Rage, Fiery Brand and Consume Magic displays for Vengeance Demon Hunters (see below). It works on other classes too: the Druid-only features (Bear Form text, Moonfire indicator, Rage panel, Enrage panel,
 Heart of the Wild reminder and Apex proc) stay off and disappear from the settings window, while the class-independent ones keep
-working - **Ability trackers**, **Ability glow**, the **External defensives** row, the **Absorb shield** icon, the **trinket** voice reminder and action-bar glow, the voice
+working - **Ability trackers**, **Ability glow**, the **External defensives** row, the **Combat potions** row, the **Absorb shield** icon, the **trinket** voice reminder and action-bar glow, the voice
 selection and the minimap button. (The "Only while Frenzied Regeneration is active" absorb option is Druid-only too.)
 
 Open the configuration with `/mtr` (or `/monrotracker`), or via **Game Menu > Options > AddOns > MonroTracker**.
 
 ## Settings window
 The settings are one window with a sidebar listing every feature: **General**, **Bear Form text**,
-**Moonfire indicator**, **Ability trackers**, **Ability glow**, **Rage panel**, **Enrage panel**, **Dispel** (Druid), **External defensives**, **Absorb shield** and **Voice reminders**. Each feature page groups its options in a titled panel; the panel
+**Moonfire indicator**, **Ability trackers**, **Ability glow**, **Rage panel**, **Enrage panel**, **Dispel** (Druid), **External defensives**, **Combat potions**, **Absorb shield** and **Voice reminders**. Each feature page groups its options in a titled panel; the panel
 title is the feature's **on/off checkbox**, and its options are dimmed while the feature is off. A dot next to each
 sidebar entry shows at a glance whether that feature is on (green) or off (grey). **Unlock to move** and
 **Reset all** stay at the bottom of the sidebar on every page. The game does not let addons open the window in combat; `/mtr` then
@@ -477,6 +477,26 @@ so your choice keeps working in combat.
 - Untested in game: the filter token and the engine calls are the ones other addons use for the same job, but the first thing to
   check if no icon appears is `/mtr extdefdebug`.
 
+### 6c. Combat potions
+Works on every class. A row with one icon for each combat potion in your bags: Potion of Recklessness, Light's Potential, Liquid
+Luster and Draught of Rampant Abandon. The icon **glows while you can drink the potion**; while it is on cooldown it is grey with
+the time left. A potion you do not carry has no icon, and with none at all the row is not there.
+
+- Both ranks and the Fleeting version of a potion are one icon with one number, because they cast the same spell.
+- **Glow while ready**, **Cooldown time left** and **How many you have** - all on by default.
+- **Only show in combat** and **Only in dungeons and raids** (delves and other scenarios count too) - both off by default, so the
+  row also shows, and glows, in the city.
+- **Icon size**, **Time text size** and **Count text size**.
+- **Potions to show** - the four combat potions, plus every other potion in your bags (health, mana, invisibility, or one from a
+  later season), which you can switch on here.
+- **Location** - drag it. While unlocked, or with the settings window open, the icons switch between ready and on cooldown
+  every two seconds; if you carry no combat potion, a sample one is shown.
+- It is a display only: clicking an icon does not drink the potion.
+- The cooldown is read from the item, which the client does not hide in combat, so nothing here is estimated.
+- `/mtr potiondebug` lists the potions found in your bags and what the client reports for their cooldowns. The last changes between
+  ready and on cooldown are saved in `MonroTrackerDB.potionDiag` at logout and `/reload`.
+- Untested in game.
+
 ### 7. Absorb shield
 Shows the Power Word: Shield icon with the **total absorb on you** as a full number (e.g. `315081`) while you have any
 absorb - Frenzied Regeneration's and any other source's are included in the number. It hides itself when the absorb is gone.
@@ -520,7 +540,7 @@ callouts), so no sound files are needed.
 
 ### Turning features on and off
 Each feature panel has an enable checkbox as its title (Not in Bear Form text, Moonfire proc indicator, Ability
-trackers, Ability glow, Rage panel, Energy bar, Enrage panel, Dispel callouts, External defensives, Absorb shield, Heart of the Wild ready, Apex proc, Dancing Rune Weapon, Runic power bar, Bone Shield tracker), and the minimap button has **Show minimap button** on the General page. A disabled feature is hidden
+trackers, Ability glow, Rage panel, Energy bar, Enrage panel, Dispel callouts, External defensives, Combat potions, Absorb shield, Heart of the Wild ready, Apex proc, Dancing Rune Weapon, Runic power bar, Bone Shield tracker), and the minimap button has **Show minimap button** on the General page. A disabled feature is hidden
 completely, including in the unlock/preview mode. Individual trackers can still be toggled on their own, and the trinket's voice and glow have their own checkboxes.
 
 ### Positioning
@@ -547,6 +567,7 @@ unlock/lock, **drag** moves it around the minimap. It can be hidden from the Gen
 | `/mtr dispeldebug` | show what the dispel callout can read on each group member and whether its containers are built |
 | `/mtr bonedebug` | show whether the Bone Shield display was built and what Lua can read of the buff |
 | `/mtr extdefdebug` | show whether the external defensives display was built and which spells are switched on |
+| `/mtr potiondebug` | show the potions found in your bags and what the client reports for their cooldowns |
 | `/mtr rpdebug` | show what the client reports for the runic power bar and its glow |
 | `/mtr vengeancedebug` | show what the Fury, Soul Fragments, Voidfall, Untethered Rage, Fiery Brand and Felfire Fist displays read and which Voidfall IDs are on you |
 | `/mtr energydebug` | show what the client reports for the energy bar and where its split line is |

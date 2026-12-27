@@ -206,6 +206,7 @@ end
 -- Panels and pages -----------------------------------------------------------
 
 local NAV_WIDTH = 150
+local NAV_ROW = 26 -- a Demon Hunter's 17 entries just clear the buttons at the bottom of the sidebar
 local DIM_ALPHA = 0.45
 
 local navItems = {} -- sidebar entries, each with a Refresh method
@@ -328,7 +329,7 @@ end
 -- Sidebar entry; `isOn` (optional) drives the green/grey status dot for feature pages.
 local function NavItem(parent, key, label, y, isOn)
 	local b = CreateFrame("Button", nil, parent)
-	b:SetSize(NAV_WIDTH, 28)
+	b:SetSize(NAV_WIDTH, NAV_ROW)
 	b:SetPoint("TOPLEFT", 0, y)
 	b.key = key
 	b.selectedTex = b:CreateTexture(nil, "BACKGROUND")
@@ -1766,6 +1767,87 @@ local function BuildExtDefPage()
 	}
 end
 
+-- Combat potions page ---------------------------------------------------------
+
+local POTION_ROW_WIDTH, POTION_ROW_HEIGHT = 200, 34
+
+local function BuildPotionsPage()
+	local page = Page("potions", "Combat potions",
+		"An icon for each combat potion in your bags, such as Potion of Recklessness. It glows while you can drink the potion and turns grey with the time left while it is on cooldown.")
+	local c = FeaturePanel(page, "potEnabled", "Show combat potions", 240)
+	local COL2 = 215
+	local function PairedSlider(key, label, x, y, minV, maxV)
+		BoundSlider(c, key, label, x, y, minV, maxV)
+		widgets[key]:SetWidth(150)
+	end
+	BoundCheckbox(c, "potGlow", "Glow while ready", 0, 0)
+	BoundCheckbox(c, "potCombatOnly", "Only show in combat", COL2, 0)
+	BoundCheckbox(c, "potShowTimer", "Cooldown time left", 0, -28)
+	BoundCheckbox(c, "potInstanceOnly", "Only in dungeons and raids", COL2, -28)
+	BoundCheckbox(c, "potShowCount", "How many you have", 0, -56)
+	PairedSlider("potSize", "Icon size", 0, -92, 24, 128)
+	PairedSlider("potTimerFontSize", "Time text size", COL2, -92, 8, 64)
+	PairedSlider("potCountFontSize", "Count text size", 0, -136, 8, 48)
+
+	-- The listed combat potions and whatever other potions are in the bags: rows are made as they turn up.
+	local p = Panel(page, "Potions to show")
+	p:SetPoint("TOPLEFT", c:GetParent(), "BOTTOMLEFT", 0, -12)
+	p:SetPoint("BOTTOMRIGHT", 0, 0)
+	local scroll = CreateFrame("ScrollFrame", nil, p.content, "UIPanelScrollFrameTemplate")
+	scroll:SetPoint("TOPLEFT", 0, 0)
+	scroll:SetPoint("BOTTOMRIGHT", -26, 0)
+	local child = CreateFrame("Frame", nil, scroll)
+	child:SetSize(POTION_ROW_WIDTH * 2, 1)
+	scroll:SetScrollChild(child)
+
+	local rows = {}
+	local function Row(i)
+		local row = CreateFrame("Frame", nil, child)
+		row:SetSize(POTION_ROW_WIDTH, POTION_ROW_HEIGHT)
+		row:SetPoint("TOPLEFT", (i - 1) % 2 * POTION_ROW_WIDTH, -math.floor((i - 1) / 2) * POTION_ROW_HEIGHT)
+		row.check = CreateFrame("CheckButton", nil, row, "UICheckButtonTemplate")
+		row.check:SetSize(24, 24)
+		row.check:SetPoint("LEFT", 0, 0)
+		row.check:SetScript("OnClick", function(self)
+			ns.db.potShow[row.spell] = self:GetChecked() and true or false
+			ns.Apply()
+		end)
+		row.icon = row:CreateTexture(nil, "ARTWORK")
+		row.icon:SetSize(26, 26)
+		row.icon:SetPoint("LEFT", row.check, "RIGHT", 2, 0)
+		row.name = row:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+		row.name:SetPoint("TOPLEFT", row.icon, "TOPRIGHT", 5, 0)
+		row.name:SetPoint("RIGHT", row, "RIGHT", -2, 0)
+		row.name:SetJustifyH("LEFT")
+		row.name:SetWordWrap(false)
+		row.detail = row:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+		row.detail:SetPoint("BOTTOMLEFT", row.icon, "BOTTOMRIGHT", 5, 0)
+		rows[i] = row
+		return row
+	end
+	widgets.potList = {
+		Refresh = function()
+			local list = ns.PotionChoices()
+			for i, potion in ipairs(list) do
+				local row = rows[i] or Row(i)
+				local none = potion.count == 0
+				row.spell = potion.spell
+				row.check:SetChecked(ns.PotionWanted(potion.spell))
+				row.icon:SetTexture(potion.icon)
+				row.icon:SetDesaturated(none)
+				row.name:SetText(potion.name)
+				row.detail:SetText(none and "|cff808080none in your bags|r" or ("|cff33ff99%s in your bags|r"):format(potion.count))
+				row:Show()
+			end
+			for i = #list + 1, #rows do
+				rows[i]:Hide()
+			end
+			child:SetHeight(math.max(1, math.ceil(#list / 2) * POTION_ROW_HEIGHT))
+		end,
+	}
+	ns.RefreshPotionList = widgets.potList.Refresh -- your bags changed while the window is open
+end
+
 -- Absorb page ----------------------------------------------------------------
 
 local function BuildAbsorbPage()
@@ -2170,7 +2252,7 @@ local function BuildMainPanel()
 	local navY = -44
 	local function Nav(key, label, isOn)
 		NavItem(nav, key, label, navY, isOn)
-		navY = navY - 28 -- the rows' own height: a Demon Hunter's list just clears the buttons below it
+		navY = navY - NAV_ROW
 	end
 
 	Nav("general", "General")
@@ -2246,6 +2328,9 @@ local function BuildMainPanel()
 	Nav("extdef", "External defensives", function()
 		return ns.db.edEnabled
 	end)
+	Nav("potions", "Combat potions", function()
+		return ns.db.potEnabled
+	end)
 	Nav("absorb", "Absorb shield", function()
 		return ns.db.absorbEnabled
 	end)
@@ -2306,6 +2391,7 @@ local function BuildMainPanel()
 		SafeBuild(BuildGlowLookPage, "BuildGlowLookPage")
 	end
 	SafeBuild(BuildExtDefPage, "BuildExtDefPage")
+	SafeBuild(BuildPotionsPage, "BuildPotionsPage")
 	SafeBuild(BuildAbsorbPage, "BuildAbsorbPage")
 	SafeBuild(BuildRemindersPage, "BuildRemindersPage")
 	if druid then
