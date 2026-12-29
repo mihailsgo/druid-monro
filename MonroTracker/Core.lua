@@ -244,6 +244,16 @@ ns.defaults = {
 	potShow = {}, -- Use: spell -> true/false, for potions switched on or off by hand (unset: the combat potions are shown)
 	potX = 210,
 	potY = -110,
+	potSoonEnabled = true, -- the potion's icon in the middle of the screen for the last seconds of its cooldown (Potions.lua)
+	potSoonSeconds = 5, -- the look and these defaults are KiraUI's Bloodlust icon; its place is right under that one
+	potSoonSize = 48,
+	potSoonFontSize = 22,
+	potSoonGlow = true, -- the moving dashed border
+	potSoonGlowColor = { r = 0.95, g = 0.95, b = 0.32 },
+	potSoonGlowThick = 2,
+	potSoonSay = false, -- say "Potion ready" when it is
+	potSoonX = 0,
+	potSoonY = 98,
 
 	enrageEnabled = true, -- Druid only: panel listing the mobs that are enraged right now, i.e. where to cast Soothe
 	enrageSay = true, -- say "Soothe" when a mob enrages

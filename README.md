@@ -4,14 +4,14 @@ World of Warcraft addon: ability trackers, ability glow, absorb icon, trinket re
 
 It also has a runic power bar and a Bone Shield tracker for Death Knights, and Fury, Soul Fragments, Voidfall, Untethered Rage, Fiery Brand and Consume Magic displays for Vengeance Demon Hunters (see below). It works on other classes too: the Druid-only features (Bear Form text, Moonfire indicator, Rage panel, Enrage panel,
 Heart of the Wild reminder and Apex proc) stay off and disappear from the settings window, while the class-independent ones keep
-working - **Ability trackers**, **Ability glow**, the **External defensives** row, the **Combat potions** row, the **Absorb shield** icon, the **trinket** voice reminder and action-bar glow, the voice
+working - **Ability trackers**, **Ability glow**, the **External defensives** row, the **Combat potions** row, the **Potion countdown**, the **Absorb shield** icon, the **trinket** voice reminder and action-bar glow, the voice
 selection and the minimap button. (The "Only while Frenzied Regeneration is active" absorb option is Druid-only too.)
 
 Open the configuration with `/mtr` (or `/monrotracker`), or via **Game Menu > Options > AddOns > MonroTracker**.
 
 ## Settings window
 The settings are one window with a sidebar listing every feature: **General**, **Bear Form text**,
-**Moonfire indicator**, **Ability trackers**, **Ability glow**, **Rage panel**, **Enrage panel**, **Dispel** (Druid), **External defensives**, **Combat potions**, **Absorb shield** and **Voice reminders**. Each feature page groups its options in a titled panel; the panel
+**Moonfire indicator**, **Ability trackers**, **Ability glow**, **Rage panel**, **Enrage panel**, **Dispel** (Druid), **External defensives**, **Combat potions**, **Potion countdown**, **Absorb shield** and **Voice reminders**. Each feature page groups its options in a titled panel; the panel
 title is the feature's **on/off checkbox**, and its options are dimmed while the feature is off. A dot next to each
 sidebar entry shows at a glance whether that feature is on (green) or off (grey). **Unlock to move** and
 **Reset all** stay at the bottom of the sidebar on every page. The game does not let addons open the window in combat; `/mtr` then
@@ -495,7 +495,22 @@ the time left. A potion you do not carry has no icon, and with none at all the r
 - The cooldown is read from the item, which the client does not hide in combat, so nothing here is estimated.
 - `/mtr potiondebug` lists the potions found in your bags and what the client reports for their cooldowns. The last changes between
   ready and on cooldown are saved in `MonroTrackerDB.potionDiag` at logout and `/reload`.
-- Untested in game.
+- The cooldown reading was checked against a combat log (2026-12-29): every potion drunk matched, in combat too.
+
+### 6d. Potion countdown
+Works on every class. In the last **5 seconds** of your potion's cooldown, its icon shows in the middle of the screen with the
+seconds left as a big number, a cooldown swipe and a moving yellow border. It goes away the moment you can drink the potion. It
+works and looks like KiraUI's "Bloodlust ready" icon, and by default it sits right under that one.
+
+- It follows the potions ticked under **Potions to show** on the Combat potions page, and works with the row switched off. With
+  several on cooldown it shows the one that is ready first; with none left in your bags it does not show.
+- It shows in and out of combat, everywhere.
+- **Show it at this many seconds left** (1 to 30), **Icon size** and **Time text size**.
+- **Moving border** - on or off, with its color and thickness.
+- **Say "Potion ready" when you can drink it** - off by default. Said only when the cooldown ran its length, not when a loading
+  screen or the start of a key resets it.
+- **Location** - drag it while unlocked; it then counts down over and over.
+- Compared with KiraUI's own code in a stand-in client (same moment, numbers, swipe and size). Untested in game.
 
 ### 7. Absorb shield
 Shows the Power Word: Shield icon with the **total absorb on you** as a full number (e.g. `315081`) while you have any
@@ -540,7 +555,7 @@ callouts), so no sound files are needed.
 
 ### Turning features on and off
 Each feature panel has an enable checkbox as its title (Not in Bear Form text, Moonfire proc indicator, Ability
-trackers, Ability glow, Rage panel, Energy bar, Enrage panel, Dispel callouts, External defensives, Combat potions, Absorb shield, Heart of the Wild ready, Apex proc, Dancing Rune Weapon, Runic power bar, Bone Shield tracker), and the minimap button has **Show minimap button** on the General page. A disabled feature is hidden
+trackers, Ability glow, Rage panel, Energy bar, Enrage panel, Dispel callouts, External defensives, Combat potions, Potion countdown, Absorb shield, Heart of the Wild ready, Apex proc, Dancing Rune Weapon, Runic power bar, Bone Shield tracker), and the minimap button has **Show minimap button** on the General page. A disabled feature is hidden
 completely, including in the unlock/preview mode. Individual trackers can still be toggled on their own, and the trinket's voice and glow have their own checkboxes.
 
 ### Positioning

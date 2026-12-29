@@ -10,6 +10,10 @@ local ADDON_NAME, ns = ...
 --    combat (EllesmereUI's potion alert relies on the same), so nothing is estimated here. A cooldown that starts because
 --    another potion was drunk (combat potions share theirs) shows as well, since the client reports it on every one.
 --  * The glow is the one the trinket and the ability buttons use (ns.SetOwnerGlow, TrinketGlow.lua).
+--
+-- And a countdown in the middle of the screen (asked for 2026-12-29): in the last seconds of that cooldown the potion's icon
+-- shows big with the seconds left, and goes away when the potion can be drunk. It looks and works like KiraUI's Bloodlust
+-- icon, down to the sizes; it has its own switch and does not depend on the row.
 
 -- `spell` is the Use: spell. `items` are only needed for potions whose item data has not loaded yet (right after login).
 local COMBAT_POTIONS = {
@@ -27,9 +31,15 @@ local POLL = 0.1 -- seconds between cooldown reads while the row is shown
 local MIN_COOLDOWN = 2 -- anything this short is the global cooldown, not the potion's own
 local PREVIEW_PERIOD = 2 -- while you place or style the row it is ready and on cooldown in turn, this long each
 local PREVIEW_COUNT, PREVIEW_COOLDOWN, PREVIEW_ELAPSED = 5, 300, 28
-local MAX_CHANGES = 20 -- kept in the saved record
+local MAX_CHANGES = 30 -- kept in the saved record
+local SAME_END = 0.05 -- two cooldowns ending this close together are the one the potions share
+
+-- The countdown's moving border: dashes with gaps as long as themselves, going round once in DASH_LAP seconds.
+local DASHES, DASH_LAP = 8, 4
 
 local frame, unlockBg
+local soon -- the countdown's frame
+local cooling, coolingEnds -- Use: spell of the potion the countdown is waiting for, and when its cooldown ends
 local icons = {} -- icon frames, made as needed
 local shown = {} -- the potions drawn now, in icon order
 local bags = {} -- Use: spell -> { spell, itemID, count = nil when hidden, seen = { [itemID] = true } }
@@ -252,15 +262,18 @@ local function Draw(icon, state, start, duration)
 	ns.SetOwnerGlow(icon, state == "ready" and db.potGlow)
 end
 
-local function NoteChange(potion, state, duration)
-	if potion.state == state then
-		return
-	end
-	potion.state = state
-	changes[#changes + 1] = ("%s %d %s%s%s"):format(date("%Y-%m-%d %H:%M:%S"), potion.spell, state,
-		duration and (" %.0f s"):format(duration) or "", ns.InCombat() and ", in combat" or "")
+local function Note(potion, what)
+	changes[#changes + 1] = ("%s %d %s%s"):format(date("%Y-%m-%d %H:%M:%S"), potion.spell, what,
+		ns.InCombat() and ", in combat" or "")
 	if #changes > MAX_CHANGES then
 		table.remove(changes, 1)
+	end
+end
+
+local function NoteChange(potion, state, duration)
+	if potion.state ~= state then
+		potion.state = state
+		Note(potion, state .. (duration and (" %.0f s"):format(duration) or ""))
 	end
 end
 
@@ -305,6 +318,177 @@ local function Layout()
 	end
 end
 
+-- The countdown --------------------------------------------------------------------------------------------------------
+
+-- One straight piece of a dash: `len` long, `at` along the given side (0 top, 1 right, 2 bottom, 3 left, clockwise).
+local function PlacePiece(tex, side, at, len, thick)
+	tex:ClearAllPoints()
+	if side == 0 then
+		tex:SetPoint("TOPLEFT", at, 0)
+	elseif side == 1 then
+		tex:SetPoint("TOPRIGHT", 0, -at)
+	elseif side == 2 then
+		tex:SetPoint("BOTTOMRIGHT", -at, 0)
+	else
+		tex:SetPoint("BOTTOMLEFT", 0, at)
+	end
+	if side % 2 == 0 then
+		tex:SetSize(len, thick)
+	else
+		tex:SetSize(thick, len)
+	end
+	tex:Show()
+end
+
+-- OnUpdate of the moving border. A dash is shorter than a side, so it bends round one corner at most: two pieces each.
+local function DrawDashes(f)
+	local size, thick = ns.db.potSoonSize, ns.db.potSoonGlowThick
+	local lap = 4 * size
+	local dash = lap / DASHES / 2
+	local offset = GetTime() % DASH_LAP / DASH_LAP * lap
+	for i = 1, DASHES do
+		local from = (offset + (i - 1) * lap / DASHES) % lap
+		local side = math.min(3, math.floor(from / size))
+		local at = from - side * size
+		local first = math.min(dash, size - at)
+		local a, b = f.pieces[2 * i - 1], f.pieces[2 * i]
+		if first > 0.01 then
+			PlacePiece(a, side, at, first, thick)
+		else
+			a:Hide()
+		end
+		if dash - first > 0.01 then
+			PlacePiece(b, (side + 1) % 4, 0, dash - first, thick)
+		else
+			b:Hide()
+		end
+	end
+end
+
+local function MakeSoon()
+	soon = CreateFrame("Frame", "MonroTrackerPotionCountdown", UIParent)
+	soon:SetFrameStrata("MEDIUM")
+	soon:Hide()
+	ns.MakeDraggable(soon, "potSoonX", "potSoonY")
+	soon.unlockBg = soon:CreateTexture(nil, "BACKGROUND")
+	soon.unlockBg:SetPoint("TOPLEFT", -4, 4)
+	soon.unlockBg:SetPoint("BOTTOMRIGHT", 4, -4)
+	soon.unlockBg:SetColorTexture(0.1, 0.8, 0.3, 0.35)
+	soon.unlockBg:Hide()
+	local border = soon:CreateTexture(nil, "BORDER")
+	border:SetAllPoints()
+	border:SetColorTexture(0, 0, 0, 1)
+	soon.icon = soon:CreateTexture(nil, "ARTWORK")
+	local place = PixelUtil and PixelUtil.SetPoint or soon.icon.SetPoint -- the black edge is one screen pixel wide
+	place(soon.icon, "TOPLEFT", soon, "TOPLEFT", 1, -1, 1, 1)
+	place(soon.icon, "BOTTOMRIGHT", soon, "BOTTOMRIGHT", -1, 1, 1, 1)
+	soon.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+
+	soon.dashes = CreateFrame("Frame", nil, soon)
+	soon.dashes:SetAllPoints()
+	soon.dashes:SetFrameLevel(soon:GetFrameLevel()) -- under the swipe, as KiraUI's
+	soon.dashes.pieces = {}
+	for i = 1, 2 * DASHES do
+		soon.dashes.pieces[i] = soon.dashes:CreateTexture(nil, "OVERLAY")
+	end
+	soon.dashes:SetScript("OnUpdate", DrawDashes)
+
+	soon.swipe = CreateFrame("Cooldown", nil, soon, "CooldownFrameTemplate")
+	soon.swipe:SetAllPoints()
+	soon.swipe:SetDrawEdge(false)
+	soon.swipe:SetDrawBling(false)
+	soon.swipe:SetReverse(true)
+	soon.swipe:SetHideCountdownNumbers(true)
+	soon.swipe.noCooldownCount = true
+	soon.text = soon.swipe:CreateFontString(nil, "OVERLAY")
+	soon.text:SetFont(ns.DEFAULT_FONT, 22, "OUTLINE")
+	soon.text:SetPoint("CENTER")
+end
+
+local function ShowSoon(potion, ends)
+	local seconds = ns.db.potSoonSeconds
+	if soon.itemID ~= potion.itemID then
+		soon.itemID = potion.itemID
+		soon.icon:SetTexture(Icon(potion.spell, potion.itemID))
+	end
+	if not soon.ends or math.abs(soon.ends - ends) > SAME_END or soon.seconds ~= seconds then
+		soon.ends, soon.seconds = ends, seconds
+		soon.swipe:SetCooldown(ends - seconds, seconds)
+	end
+	soon.text:SetText(math.min(seconds, math.ceil(ends - GetTime())))
+	soon:Show()
+end
+
+local function HideSoon()
+	if soon:IsShown() then
+		soon.ends = nil
+		soon.swipe:Clear()
+		soon:Hide()
+	end
+end
+
+-- Of the wanted potions in your bags, the one whose cooldown ends first, and when. Nil while none is on cooldown.
+local function NextReady()
+	local best, bestEnds
+	for spell, potion in pairs(bags) do
+		if Wanted(spell) then
+			local state, start, duration = ReadCooldown(potion.itemID)
+			if state == "cooldown" then
+				local ends = start + duration
+				if not best or ends < bestEnds - SAME_END or ends < bestEnds + SAME_END and InOrder(potion, best) then
+					best, bestEnds = potion, ends
+				end
+			end
+		end
+	end
+	return best, bestEnds
+end
+
+local function FeedSoon()
+	local db = ns.db
+	if not db.potSoonEnabled or ns.IsPreview() then
+		cooling = nil
+		if db.potSoonEnabled and shown[1] then
+			local seconds = db.potSoonSeconds
+			ShowSoon(shown[1], (math.floor(GetTime() / seconds) + 1) * seconds) -- counts down over and over
+		else
+			HideSoon()
+		end
+		return
+	end
+	local potion, ends = NextReady()
+	-- Said only when the cooldown ran its length: for about 2 s around a loading screen the client calls every item ready
+	-- (seen in the saved record of 2026-12-29), and a key start resets the cooldown.
+	local was = cooling and bags[cooling]
+	if was and was ~= potion and db.potSoonSay and GetTime() >= coolingEnds - SAME_END and ReadCooldown(was.itemID) == "ready" then
+		ns.Speak("Potion ready")
+	end
+	cooling, coolingEnds = potion and potion.spell, ends
+	if potion and ends - GetTime() <= db.potSoonSeconds then
+		if not soon:IsShown() then
+			Note(potion, ("countdown from %.1f s"):format(ends - GetTime()))
+		end
+		ShowSoon(potion, ends)
+	else
+		HideSoon()
+	end
+end
+
+local function LayoutSoon()
+	local db = ns.db
+	soon:SetSize(db.potSoonSize, db.potSoonSize)
+	ns.PlaceFrame(soon, "potSoonX", "potSoonY")
+	soon:EnableMouse(ns.unlocked)
+	soon.unlockBg:SetShown(ns.unlocked)
+	soon.text:SetFont(STANDARD_TEXT_FONT or ns.DEFAULT_FONT, db.potSoonFontSize, "OUTLINE")
+	local c = db.potSoonGlowColor
+	for _, piece in ipairs(soon.dashes.pieces) do
+		piece:SetColorTexture(c.r, c.g, c.b, 1)
+	end
+	soon.dashes:SetShown(db.potSoonGlow)
+	FeedSoon()
+end
+
 -- Settings, combat or your bags changed.
 function ns.ApplyPotions()
 	if not frame then
@@ -321,6 +505,7 @@ function ns.ApplyPotions()
 	if show then
 		Feed()
 	end
+	LayoutSoon()
 end
 
 local function BagsChanged()
@@ -358,6 +543,7 @@ function ns.InitPotions()
 	unlockBg:SetPoint("BOTTOMRIGHT", 4, -4)
 	unlockBg:SetColorTexture(0.1, 0.8, 0.3, 0.35)
 	unlockBg:Hide()
+	MakeSoon()
 
 	local elapsed = 0
 	frame:SetScript("OnUpdate", function(_, dt)
@@ -380,6 +566,15 @@ function ns.InitPotions()
 			BagsChanged()
 		end
 	end)
+	-- The row reads the cooldowns only while it is shown; the countdown always has to.
+	local soonElapsed = 0
+	events:SetScript("OnUpdate", function(_, dt)
+		soonElapsed = soonElapsed + dt
+		if soonElapsed >= POLL then
+			soonElapsed = 0
+			FeedSoon()
+		end
+	end)
 	Scan()
 end
 
@@ -394,6 +589,10 @@ function ns.PotionDebug()
 		db.potEnabled and "on" or "off", tostring(frame and frame:IsShown() or false), tostring(ns.InCombat()),
 		db.potGlow and "on" or "off", tostring(db.potCombatOnly), tostring(db.potInstanceOnly)))
 	BagsChanged()
+	local potion, ends = NextReady()
+	print(("  countdown %s, for the last %d s, shown: %s; %s"):format(db.potSoonEnabled and "on" or "off", db.potSoonSeconds,
+		tostring(soon and soon:IsShown() or false),
+		potion and ("spell %d is ready in %.0f s"):format(potion.spell, ends - GetTime()) or "no potion is on cooldown"))
 	local any = false
 	for _, p in ipairs(ns.PotionChoices()) do
 		local potion = bags[p.spell]

@@ -206,7 +206,7 @@ end
 -- Panels and pages -----------------------------------------------------------
 
 local NAV_WIDTH = 150
-local NAV_ROW = 26 -- a Demon Hunter's 17 entries just clear the buttons at the bottom of the sidebar
+local NAV_ROW = 24 -- a Demon Hunter's 18 entries just clear the buttons at the bottom of the sidebar
 local DIM_ALPHA = 0.45
 
 local navItems = {} -- sidebar entries, each with a Refresh method
@@ -1848,6 +1848,26 @@ local function BuildPotionsPage()
 	ns.RefreshPotionList = widgets.potList.Refresh -- your bags changed while the window is open
 end
 
+local function BuildPotionCountdownPage()
+	local page = Page("potioncountdown", "Potion countdown",
+		"In the last seconds of your potion's cooldown, its icon shows in the middle of the screen and counts down, then goes away when you can drink. It follows the potions ticked on the Combat potions page.")
+	local c = FeaturePanel(page, "potSoonEnabled", "Show the countdown", 300)
+	local COL2 = 215
+	local function PairedSlider(key, label, x, y, minV, maxV)
+		BoundSlider(c, key, label, x, y, minV, maxV)
+		widgets[key]:SetWidth(150)
+	end
+	BoundSlider(c, "potSoonSeconds", "Show it at this many seconds left", 0, 0, 1, 30)
+	PairedSlider("potSoonSize", "Icon size", 0, -50, 16, 128)
+	PairedSlider("potSoonFontSize", "Time text size", COL2, -50, 8, 64)
+	BoundCheckbox(c, "potSoonGlow", "Moving border", 0, -104)
+	widgets.potSoonGlowColor = ColorSwatch(c, COL2, -106, function()
+		return ns.db.potSoonGlowColor
+	end)
+	PairedSlider("potSoonGlowThick", "Border thickness", 0, -146, 1, 10)
+	BoundCheckbox(c, "potSoonSay", "Say \"Potion ready\" when you can drink it", 0, -200)
+end
+
 -- Absorb page ----------------------------------------------------------------
 
 local function BuildAbsorbPage()
@@ -2331,6 +2351,9 @@ local function BuildMainPanel()
 	Nav("potions", "Combat potions", function()
 		return ns.db.potEnabled
 	end)
+	Nav("potioncountdown", "Potion countdown", function()
+		return ns.db.potSoonEnabled
+	end)
 	Nav("absorb", "Absorb shield", function()
 		return ns.db.absorbEnabled
 	end)
@@ -2392,6 +2415,7 @@ local function BuildMainPanel()
 	end
 	SafeBuild(BuildExtDefPage, "BuildExtDefPage")
 	SafeBuild(BuildPotionsPage, "BuildPotionsPage")
+	SafeBuild(BuildPotionCountdownPage, "BuildPotionCountdownPage")
 	SafeBuild(BuildAbsorbPage, "BuildAbsorbPage")
 	SafeBuild(BuildRemindersPage, "BuildRemindersPage")
 	if druid then
