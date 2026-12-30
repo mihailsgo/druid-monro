@@ -6,8 +6,9 @@ local GCD_THRESHOLD = 1.5 -- cooldowns up to this long are treated as the global
 
 local frames = {}
 
--- Trackers are kept per class (ns.db.classTrackers: class token -> list), so a Demon Hunter does not see the Druid's
--- Wild Charge. Until 2026-12-11 they were one list shared by every character, ns.db.trackers; it stays, never edited
+-- Trackers are kept per class (ns.db.classTrackers: class token -> list) in each character's settings: those start as a
+-- copy of the set all characters once shared (CharacterSettings in Core.lua), and a Demon Hunter should not see the Druid's
+-- Wild Charge. Until 2026-12-11 they were one list for every class, ns.db.trackers; it stays, never edited
 -- again, as the source each class adopts its own from (AdoptShared below).
 local function ClassToken()
 	return select(2, UnitClass("player"))

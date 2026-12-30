@@ -526,7 +526,7 @@ end
 -- Kept in MonroTrackerDB.potionDiag at logout and /reload, to compare with the combat log.
 local function SaveRecord()
 	if #changes > 0 then
-		ns.db.potionDiag = { when = date("%Y-%m-%d %H:%M:%S"), changes = changes }
+		MonroTrackerDB.potionDiag = { when = date("%Y-%m-%d %H:%M:%S"), changes = changes }
 	end
 end
 

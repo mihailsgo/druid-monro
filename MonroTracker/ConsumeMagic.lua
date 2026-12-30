@@ -378,7 +378,7 @@ local function SaveRecord()
 	if diag.binds == 0 and not buildError then
 		return
 	end
-	ns.db.consumeDiag = {
+	MonroTrackerDB.consumeDiag = {
 		when = date("%Y-%m-%d %H:%M:%S"), known = known, place = place, filter = builtFilter, built = diag.built,
 		buttons = diag.buttons, binds = diag.binds, refused = diag.refused, lastRefusal = diag.lastRefusal,
 		buildError = buildError, readings = diag.readings, casts = diag.casts,

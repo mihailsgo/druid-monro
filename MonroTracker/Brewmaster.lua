@@ -1,7 +1,8 @@
 local ADDON_NAME, ns = ...
 
 -- Brewmaster Monk: a Stagger bar, a Purifying Brew icon, a Celestial Brew / Celestial Infusion icon, a Shuffle tracker,
--- an energy bar, and glows on the action bar buttons for special situations (never for the plain rotation). Built from the
+-- an energy bar, and glows on the action bar buttons for special situations and three ready cooldowns (never for the plain
+-- rotation). Built from the
 -- pieces of the other tank displays (Vengeance.lua, FieryBrand.lua, BoneShield.lua), for the 12.1.7 client.
 --
 -- What the client gives in combat, and how each part copes when it hides it:
@@ -31,8 +32,11 @@ local ADDON_NAME, ns = ...
 --    of their presses. Stagger is over 100% of maximum health for 40% of the time and over 200% for 8%.
 --  * Celestial Infusion has two charges with these talents. They held both for 14% of the time, about 4 s at once.
 --  * Black Ox Brew: with no Celestial charge left in 54 of 78 presses and a Purifying Brew charge spent in nearly all of
---    them (charges are not in the log: estimated).
+--    them (charges are not in the log: estimated). The glow waited for that at first; the user wants it whenever the brew is
+--    ready (2026-12-30).
 --  * Touch of Death: used by all 12.
+--  * Invoke Niuzao: a two-minute cooldown, pressed about every 135 s. It glows while ready, also at the user's request, and so does
+--    Leg Sweep.
 
 local BREWMASTER_SPEC = 268
 local PURIFYING_BREW = 119582
@@ -43,6 +47,8 @@ local BLACK_OX_BREW = 115399
 local KEG_SMASH = 121253
 local EMPTY_BARREL = 1265307 -- the buff
 local TOUCH_OF_DEATH = 322109
+local INVOKE_NIUZAO = 132578
+local LEG_SWEEP = 119381
 local ENERGY = Enum.PowerType.Energy or 3
 local DEFAULT_ENERGY_MAX = 100
 local POLL = 0.1 -- seconds between reads
@@ -920,7 +926,7 @@ end
 --  * Purifying Brew: Stagger is very high and a charge is in hand. Stagger can be hidden, so that half is a gate (see the
 --    notes on top); the other half, like the three below, is plain Lua.
 --  * Celestial Brew / Celestial Infusion: every charge is in hand, so the next one goes to waste.
---  * Black Ox Brew: ready, with what it gives back spent: no Celestial Brew left and a Purifying Brew charge missing.
+--  * Black Ox Brew, Invoke Niuzao and Leg Sweep: ready. The plain "it is ready" glows here, at the user's request.
 --  * Touch of Death: ready, and the client says it can be used on your target.
 --  * Keg Smash: while Empty Barrel is on you. Addons cannot see that buff in combat, so the engine draws this one: the glow
 --    lies inside an aura container's button on the bar button (as Untethered Rage's in Vengeance.lua).
@@ -998,24 +1004,15 @@ local function TouchState()
 	return usable and target or nil, usable and "your target can be killed with it" or "not on this target"
 end
 
-local function OxState()
-	local up, how = Ready(BLACK_OX_BREW)
-	if not up then
-		return nil, how
+-- A plain "it is ready": for the cooldowns the user wants to see the moment they are back.
+local function WhenReady(id)
+	return function()
+		if not Known(id) then
+			return nil, "not known"
+		end
+		local up, how = Ready(id)
+		return up or nil, how
 	end
-	local charges, max = ReadCharges(PURIFYING_BREW)
-	if charges == nil or charges >= max then
-		return nil, charges and "every Purifying Brew charge is in hand" or "Purifying Brew's charges unknown"
-	end
-	local id = CelestialSpell()
-	local celestial = false
-	if id then
-		celestial = Ready(id)
-	end
-	if celestial ~= false then
-		return nil, celestial == nil and "Celestial Brew's cooldown unknown" or "a Celestial Brew charge is left"
-	end
-	return true, "Celestial Brew and a Purifying Brew charge to give back"
 end
 
 -- `key` names the settings: key (on/off, but for Purifying Brew's), key .. "Style", key .. "Color". A rule has a `state`,
@@ -1024,8 +1021,10 @@ local GLOW_RULES = {
 	{ key = "pbGlow", name = "Purifying Brew", spells = { PURIFYING_BREW }, state = PurifyState },
 	{ key = "hlBarrel", name = "Keg Smash (Empty Barrel)", spells = { KEG_SMASH }, aura = EMPTY_BARREL },
 	{ key = "hlCelestial", name = "Celestial Brew", spells = { CELESTIAL_BREW, CELESTIAL_INFUSION }, state = CelestialState },
-	{ key = "hlOx", name = "Black Ox Brew", spells = { BLACK_OX_BREW }, state = OxState },
+	{ key = "hlOx", name = "Black Ox Brew", spells = { BLACK_OX_BREW }, state = WhenReady(BLACK_OX_BREW) },
 	{ key = "hlTouch", name = "Touch of Death", spells = { TOUCH_OF_DEATH }, state = TouchState },
+	{ key = "hlNiuzao", name = "Invoke Niuzao", spells = { INVOKE_NIUZAO }, state = WhenReady(INVOKE_NIUZAO) },
+	{ key = "hlSweep", name = "Leg Sweep", spells = { LEG_SWEEP }, state = WhenReady(LEG_SWEEP) },
 }
 local PURIFY_RULE = GLOW_RULES[1]
 

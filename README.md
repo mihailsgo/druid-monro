@@ -17,6 +17,19 @@ sidebar entry shows at a glance whether that feature is on (green) or off (grey)
 **Reset all** stay at the bottom of the sidebar on every page. The game does not let addons open the window in combat; `/mtr` then
 says so in chat.
 
+### Each character has its own settings
+Every setting and every position belongs to the character you are playing: which features are on, sizes, colours, where each
+element sits, the tracker and glow lists, the chosen trinket and voice, and the minimap button. Changing or resetting them on one
+character leaves the others alone.
+
+Until 2026-12-30 all characters shared one set. That set is kept as it was, and each character starts from a copy of it the
+first time it logs in with this version, so nothing moves at first. A new character starts from it too; **Reset all** gives it
+the plain defaults instead. Without an old set, every character starts from the defaults.
+
+In the saved file (`WTF\Account\<account>\SavedVariables\MonroTracker.lua`) a character's settings are in
+`MonroTrackerDB.chars["Name - Realm"]`. The old shared set and the diagnostic records named below (`MonroTrackerDB.brewDiag`
+and so on) are in `MonroTrackerDB` itself.
+
 ## Features
 
 ### 1. Not in Bear Form text
@@ -48,11 +61,11 @@ cooldown (e.g. "NO CHARGE", "NO KICK"). Create up to 10 independent trackers, ea
 Trackers hide automatically if you do not know the spell (wrong spec/talent). Short cooldowns (the global cooldown)
 are ignored.
 
-Each class has its own tracker list (the page shows your current class's), so a Demon Hunter does not see a Druid's Wild
-Charge. Before 2026-12-11 there was one list for every character; it is kept as it was, and each class takes over the
-trackers from it whose ability that character knows (checked as your spells load, so a talent you take later still
-brings its tracker over). Each old tracker is taken over once per class, so one you remove does not come back.
-`/mtr trackerdebug` lists the old trackers your class has not taken over.
+Each character has its own tracker list. A character's first list is what its class had in the old shared settings, so a Demon
+Hunter does not see a Druid's Wild Charge. Before 2026-12-11 there was one list for every class; it is kept as it was, and a
+character takes over the trackers from it whose ability it knows (checked as your spells load, so a talent you take later still
+brings its tracker over). Each old tracker is taken over once, so one you remove does not come back.
+`/mtr trackerdebug` lists the old trackers this character has not taken over.
 
 In combat the client hides cooldowns and charges from addons or reports them as ready, so a tracker does not rely on
 reading them there: a successful cast (matched by ID or by name, so form-specific versions such as Wild Charge's count)
@@ -79,8 +92,8 @@ the flag is still on is not believed. `/mtr glowdebug` shows the flag, how often
 your casts had a hidden spell ID.
 
 ### 4. Ability glow
-Works on every class. The **Ability glow** page keeps a list of abilities for the class you are playing (each class has its
-own list, so an alt of another class starts empty) with no limit on its size. Type a spell name (of a spell you know) or
+Works on every class. The **Ability glow** page keeps a list of abilities for the character you are playing (its first list is
+what its class had in the old shared settings) with no limit on its size. Type a spell name (of a spell you know) or
 spell ID and press Enter to add it; each row has a checkbox to switch that ability off without removing it, and a
 **Remove** button. The status column shows live whether the ability is **ready**, **ready - not enough to cast**, **on
 cooldown** or **not known**.
@@ -391,7 +404,8 @@ Palm. When more than one is ready, the first of this list (counted in those keys
    97% by player.
 4. **Keg Smash**: before a plain Tiger Palm in 92%. It also starts most pulls (19 of 24).
 5. **Tiger Palm** without the bonus, only when none of the others is ready.
-6. **Chi Burst** about every 38 s (30 s cooldown) and **Invoke Niuzao** about every 135 s (2 min), where a gap allows; the order
+6. **Chi Burst** about every 38 s (30 s cooldown) and **Invoke Niuzao** about every 135 s (2 min), in place of an attack:
+   nearly always with one or two of the attacks above ready, and 77% of the Chi Bursts with no Blackout Kick bonus waiting. The order
    stays the same during Niuzao. Expel Harm and Spinning Crane Kick only fill gaps, each about once in two minutes.
 
 Brews cost no attack: Purifying Brew about 8 times a minute, Celestial Infusion about every 20 s. (When Keg Smash is ready is
@@ -402,8 +416,10 @@ not in the log; it is taken from each player's own shortest gaps.)
 | **Empty Barrel** is on you (given by Celestial and Fortifying Brew every time, by the other brews about one time in five) | Keg Smash moves up, level with Breath of Fire and Blackout Kick: before them in about half of the cases instead of 12% and 23%. Tiger Palm after Blackout Kick still comes first (85%). 98% of the barrels were used, 82% within three attacks | **Keg Smash** |
 | **Stagger is very high** | 86% of Purifying Brews come at Heavy Stagger (60%), but it is that high most of the time at these keys. A glow from 60% / 30% with both charges would be lit for 60% of the fight, from 150% / 100% for 21% | **Purifying Brew** from 150%, or from 100% with both charges |
 | **Every Celestial charge in hand** (two with these talents), so the next goes to waste | Both charges in hand for only 14% of the time, about 4 s at once | **Celestial Brew / Infusion**, and its icon turns gold |
-| **Black Ox Brew gives back the most** | No Celestial charge left in 54 of 78 presses, and a Purifying Brew charge spent in nearly all (estimated: charges are not in the log) | **Black Ox Brew** |
+| **Black Ox Brew is ready** | It refills the brews, so they press it with them spent: no Celestial charge left in 54 of 78 presses, and a Purifying Brew charge spent in nearly all (estimated: charges are not in the log). The glow does not wait for that | **Black Ox Brew** |
 | **Touch of Death can be used on your target** | All twelve use it, when a target can be killed with it | **Touch of Death** |
+| **Invoke Niuzao is ready** | About every 135 s, soon after its 2-minute cooldown | **Invoke Niuzao** |
+| **Leg Sweep is ready** | (not measured) | **Leg Sweep** |
 
 - **Stagger bar** - your Stagger as a part of your maximum health: green, yellow from 30%, red from 60% (the game's own limits,
   both adjustable), with a line at each, and a pulsing red border while it is very high. In instanced combat the client can hide
@@ -419,13 +435,13 @@ not in the log; it is taken from each player's own shortest gaps.)
   voice has no "about to run out" call: that would need a clock guessed from your casts.
 - **Energy bar** - with a line at 40 (Keg Smash) and an optional glow from the line on.
 - **Button highlights** - the glows from the table, each with its own on/off switch, style and colour (Purifying Brew's are on its
-  page). The Ability glow page can light any other ability, Invoke Niuzao for example, while it is ready.
+  page). The Ability glow page can light any other ability while it is ready.
   - The Empty Barrel glow is drawn by the game itself, inside an engine aura button on your Keg Smash button, because an addon
     cannot see that buff in combat. If the game shows its own proc glow there too, switch one of them off.
   - Touch of Death goes by the client's own "usable" check, since both healths are hidden in combat. The glow stays off until
     that check has said "no" once, and for good if it says "yes" without a target, so it cannot be lit all the time.
-  - Until 2026-12-30 there was also a "next attack" glow that moved through the rotation, and glows for Invoke Niuzao and Chi
-    Burst while ready. Too much on the screen, so they were taken out.
+  - Black Ox Brew, Invoke Niuzao and Leg Sweep are the plain "it is ready" glows. A "next attack" glow that moved through the
+    rotation and one for Chi Burst were too much on the screen, so they were taken out (2026-12-30).
 - `/mtr brewdebug` shows what every display and glow reads and why a glow is on or off. The same lines are saved in
   `MonroTrackerDB.brewDiag` 15 seconds into a fight, after it, and at logout or `/reload`.
 
@@ -479,7 +495,7 @@ enraged longest first, so you know which one to cast it on.
   So the list and "Soothe" only work out of combat and in the open world, and in dungeons the marker and "Enrage" do the job.
 - **Diagnostics.** While `enrageRecord` is on (off by default since the question above was answered), every couple of seconds in combat the addon notes what
   each query returned on each hostile nameplate (hidden or not, the marker's size, each spell's secrecy class) into its saved
-  settings. The game writes it out on `/reload` or logout. `/mtr enragelog` shows how much is recorded; `clear`, `on` and
+  file. The game writes it out on `/reload` or logout. `/mtr enragelog` shows how much is recorded; `clear`, `on` and
   `off` control it. Hidden values are never stored.
 - `/mtr enragedebug` prints, per enemy nameplate, how many buffs it has, the colour each buff gives (or "hidden"), the
   buff's spell ID and name where the client lets the addon read them, and the marker container's size, which is the first
@@ -487,7 +503,7 @@ enraged longest first, so you know which one to cast it on.
   and list the errors the panel caught.
 - **Errors are caught, not thrown.** Everything the panel runs from an event, its timer or the marker's buttons goes through
   a guard, so a fault in dungeon combat cannot repeat into the game's "large number of errors" warning. The first one is
-  printed in chat once combat ends, and up to five kinds are kept with their counts in the saved settings
+  printed in chat once combat ends, and up to five kinds are kept with their counts in the saved file
   (`MonroTrackerDB.enrageErrors`); `/mtr enragelog clear` empties them.
 - Every Season 2 Mythic+ mob with an enrage is listed in [docs/midnight-s2-enrages.md](docs/midnight-s2-enrages.md), to use as a
   test list in game.
@@ -630,7 +646,7 @@ unlock/lock, **drag** moves it around the minimap. It can be hidden from the Gen
 | `/mtr` | open the configuration panel |
 | `/mtr unlock` | toggle unlock/lock for dragging |
 | `/mtr minimap` | show or hide the minimap button |
-| `/mtr reset` | reset everything to defaults |
+| `/mtr reset` | reset this character's settings and positions to defaults |
 | `/mtr glowdebug` | show why the trinket and the Glow page's abilities are or are not glowing |
 | `/mtr spy` | print your casts and new buffs (run again to stop) |
 | `/mtr cddebug` | show what the trinket / Heart of the Wild voice reminders see right now |

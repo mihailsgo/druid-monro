@@ -364,7 +364,7 @@ end
 -- Pages ----------------------------------------------------------------------
 
 local function BuildGeneralPage()
-	local description = "Settings that are not tied to a single feature."
+	local description = "Every setting and position is saved for this character only."
 	if not ns.IsDruid() then
 		description = description .. " Druid-only features (Bear Form text, Moonfire indicator, Rage panel, combo point and energy bars, Enrage panel, Heart of the Wild "
 			.. "and Apex reminders) are hidden on this character."
@@ -394,7 +394,7 @@ local function BuildGeneralPage()
 		"|cff33ff99/mtr|r  open these settings\n"
 			.. "|cff33ff99/mtr unlock|r  show and drag every element (run again to lock)\n"
 			.. "|cff33ff99/mtr minimap|r  show or hide the minimap button\n"
-			.. "|cff33ff99/mtr reset|r  reset all settings and positions"
+			.. "|cff33ff99/mtr reset|r  reset this character's settings and positions"
 	)
 end
 
@@ -537,7 +537,7 @@ local function BuildTrackerPage()
 	local page = Page(
 		"trackers",
 		"Ability trackers",
-		"Show a text while an ability has no charge or is on cooldown, e.g. \"NO CHARGE\" or \"NO KICK\". Each class has its own list; this one is your current class's."
+		"Show a text while an ability has no charge or is on cooldown, e.g. \"NO CHARGE\" or \"NO KICK\". The list is for this character only."
 	)
 
 	-- Left: tracker list
@@ -1620,8 +1620,8 @@ end
 
 local function BuildBrewGlowPage()
 	local page = Page("brewglow", "Button highlights",
-		"Glows on your action bars for special situations only; the rotation itself never glows. Purifying Brew's glow is on its own page. The Ability glow page can light any other ability while it is ready.")
-	local c = FeaturePanel(page, "hlEnabled", "Highlight special situations", 378)
+		"Glows on your action bars for special situations, and for Black Ox Brew, Invoke Niuzao and Leg Sweep while ready. Purifying Brew's glow is on its own page. The Ability glow page can light any other ability while it is ready.")
+	local c = FeaturePanel(page, "hlEnabled", "Highlight special situations", 458)
 	local function Row(key, label, y)
 		BoundCheckbox(c, key, label, 0, y)
 		GlowStyleDropdown(c, key .. "Style", 30, y - 28)
@@ -1630,12 +1630,14 @@ local function BuildBrewGlowPage()
 		end)
 	end
 	Row("hlBarrel", "Keg Smash: you have Empty Barrel (stronger Keg Smash)", 0)
-	Row("hlCelestial", "Celestial Brew or Infusion: every charge in hand", -62)
-	Row("hlOx", "Black Ox Brew: Celestial and a Purifying charge are used up", -124)
-	Row("hlTouch", "Touch of Death: usable on your target", -186)
-	BoundCheckbox(c, "hlCombatOnly", "Only in combat", 0, -250)
-	PairedSlider(c, "hlGlowScale", "Glow size (percent)", 0, -288, 100, 250)
-	PairedSlider(c, "hlGlowBright", "Glow brightness (1-3)", BREW_COL2, -288, 1, 3)
+	Row("hlCelestial", "Celestial Brew or Infusion: every charge in hand", -55)
+	Row("hlOx", "Black Ox Brew: ready", -110)
+	Row("hlTouch", "Touch of Death: usable on your target", -165)
+	Row("hlNiuzao", "Invoke Niuzao: ready", -220)
+	Row("hlSweep", "Leg Sweep: ready", -275)
+	BoundCheckbox(c, "hlCombatOnly", "Only in combat", 0, -332)
+	PairedSlider(c, "hlGlowScale", "Glow size (percent)", 0, -368, 100, 250)
+	PairedSlider(c, "hlGlowBright", "Glow brightness (1-3)", BREW_COL2, -368, 1, 3)
 end
 
 local function BuildBrewEnergyPage()

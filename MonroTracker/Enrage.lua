@@ -103,7 +103,7 @@ local function Remember(err)
 	if errorsCaught == 1 then
 		errorNotice = msg
 	end
-	local db = ns.db
+	local db = MonroTrackerDB
 	if not db then
 		return
 	end
@@ -989,7 +989,7 @@ function ns.EnrageDebug()
 	print(("  \"Enrage\" voice: setting=%s instance=%s enrage spells here=%s registered=%d error=%s"):format(
 		tostring(ns.db.enrageVoice), tostring(CurrentInstanceID()), spells and table.concat(spells, ",") or "none",
 		#soundHandles, tostring(soundError)))
-	local kept = type(ns.db.enrageErrors) == "table" and ns.db.enrageErrors or {}
+	local kept = type(MonroTrackerDB.enrageErrors) == "table" and MonroTrackerDB.enrageErrors or {}
 	print(("  caught errors: %d this session, %d kinds kept (/mtr enragelog clear empties them)"):format(errorsCaught, #kept))
 	for _, e in ipairs(kept) do
 		print(("    x%d, last %s: %s"):format(e.count or 0, tostring(e.last), tostring(e.msg)))
@@ -1014,7 +1014,7 @@ end
 
 -- Diagnostics recording --------------------------------------------------------------
 -- Dungeon combat is exactly where the client hides things, so what it actually returns there cannot be worked out from
--- here. While enrageRecord is on, the addon notes it down in its own saved settings (MonroTrackerDB.enrageLog), which the game
+-- here. While enrageRecord is on, the addon notes it down in its own saved file (MonroTrackerDB.enrageLog), which the game
 -- writes out on /reload or logout: every couple of seconds in combat a snapshot of each hostile nameplate (what each query
 -- answered, whether it was hidden, what the marker container looks like) and a sample of UNIT_AURA payloads. Nothing hidden
 -- is ever stored: every value goes through Safe, because a secret cannot be saved. /mtr enragelog controls it.
@@ -1033,9 +1033,8 @@ local function Safe(v)
 end
 
 local function LogTable()
-	local db = ns.db
-	db.enrageLog = db.enrageLog or { snapshots = {}, events = {} }
-	return db.enrageLog
+	MonroTrackerDB.enrageLog = MonroTrackerDB.enrageLog or { snapshots = {}, events = {} }
+	return MonroTrackerDB.enrageLog
 end
 
 local function Push(list, entry, max)
@@ -1165,14 +1164,14 @@ end
 function ns.EnrageLogCommand(arg)
 	local db = ns.db
 	if arg == "clear" then
-		db.enrageLog, db.enrageErrors = nil, nil
+		MonroTrackerDB.enrageLog, MonroTrackerDB.enrageErrors = nil, nil
 		eventCount = 0
 		ns.Print("enrage log and caught errors cleared")
 	elseif arg == "on" or arg == "off" then
 		db.enrageRecord = arg == "on"
 		ns.Print("enrage recording " .. arg)
 	else
-		local log = db.enrageLog
+		local log = MonroTrackerDB.enrageLog
 		ns.Print(("enrage recording is %s: %d snapshots and %d payload samples so far. The game saves them when you /reload or log out."):format(
 			db.enrageRecord and "on" or "off", log and #log.snapshots or 0, log and #log.events or 0))
 	end

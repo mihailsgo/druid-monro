@@ -7,7 +7,8 @@ local function ClassToken()
 	return select(2, UnitClass("player"))
 end
 
--- This class's list: { { spellID = n, enabled = bool }, ... }. Kept per class so alts of other classes start empty.
+-- This class's list: { { spellID = n, enabled = bool }, ... }. Kept per class: a character's settings start as
+-- a copy of the set all characters once shared (CharacterSettings in Core.lua), other classes' lists included.
 function ns.GlowList()
 	local all = ns.db.glowSpells
 	local class = ClassToken()

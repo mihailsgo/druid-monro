@@ -23,7 +23,7 @@ ns.defaults = {
 
 	trackersEnabled = true, -- master switch; each tracker also has its own `enabled`
 	classTrackers = {}, -- class token -> list of trackers, see ns.NewTracker in Tracker.lua
-	trackers = {}, -- the old list shared by every class (before 2026-12-11); each class takes over the ones it knows
+	trackers = {}, -- the old list for every class (before 2026-12-11); each class takes over the ones it knows
 	trackersAdopted = {}, -- class token -> { [index in trackers] = true } for the old trackers that class took over
 
 	rageEnabled = true,
@@ -299,12 +299,18 @@ ns.defaults = {
 	hlCelestial = true, -- Celestial Brew / Celestial Infusion: every charge in hand
 	hlCelestialStyle = "proc",
 	hlCelestialColor = { r = 1, g = 0.82, b = 0.25 },
-	hlOx = true, -- Black Ox Brew: ready, no Celestial Brew left and a Purifying Brew charge missing
+	hlOx = true, -- Black Ox Brew: ready
 	hlOxStyle = "proc",
 	hlOxColor = { r = 0.4, g = 0.7, b = 1 },
 	hlTouch = true, -- Touch of Death: ready, and usable on your target
 	hlTouchStyle = "proc",
 	hlTouchColor = { r = 1, g = 0.2, b = 0.2 },
+	hlNiuzao = true, -- Invoke Niuzao: ready
+	hlNiuzaoStyle = "proc",
+	hlNiuzaoColor = { r = 0.75, g = 0.45, b = 1 },
+	hlSweep = true, -- Leg Sweep: ready
+	hlSweepStyle = "proc",
+	hlSweepColor = { r = 1, g = 1, b = 1 },
 	hlGlowScale = 140,
 	hlGlowBright = 2,
 
@@ -413,6 +419,36 @@ local function ApplyDefaults(dst, src)
 	end
 end
 
+-- Saved settings -----------------------------------------------------------------
+-- Every character has settings and positions of its own, in MonroTrackerDB.chars["Name - Realm"]; ns.db is the table of the
+-- one being played. Until 2026-12-30 all characters shared one set, kept in MonroTrackerDB itself. That set stays there,
+-- never edited again, as what each character starts from at its first login with this version (a copy).
+-- The diagnostic records (RECORDS) are no settings: they stay in MonroTrackerDB itself and are not copied.
+local RECORDS = {
+	brewDiag = true, brewErrors = true, consumeDiag = true, enrageErrors = true, enrageLog = true, glowGateDiag = true,
+	potionDiag = true, vengeanceDiag = true, vengeanceErrors = true,
+}
+
+local function CharacterSettings()
+	-- Unmodified, as AceDB does it: UnitName can return an altered name, which would look like a new character.
+	local key = UnitNameUnmodified("player") .. " - " .. GetRealmName()
+	local chars = MonroTrackerDB.chars
+	if not chars then
+		chars = {}
+		MonroTrackerDB.chars = chars
+	end
+	if not chars[key] then
+		local mine = {}
+		for k, v in pairs(MonroTrackerDB) do
+			if k ~= "chars" and not RECORDS[k] then
+				mine[k] = type(v) == "table" and CopyTable(v) or v
+			end
+		end
+		chars[key] = mine
+	end
+	return chars[key]
+end
+
 function ns.Print(msg)
 	print("|cff33ff99MonroTracker|r: " .. tostring(msg))
 end
@@ -422,8 +458,8 @@ eventFrame:RegisterEvent("ADDON_LOADED")
 eventFrame:SetScript("OnEvent", function(self, event, arg1)
 	if event == "ADDON_LOADED" and arg1 == ADDON_NAME then
 		MonroTrackerDB = MonroTrackerDB or {}
+		local old = CharacterSettings()
 		-- The Moonfire count feature was removed; its icon position and size now belong to the proc indicator.
-		local old = MonroTrackerDB
 		if old.moonCountX ~= nil then
 			old.indX, old.indY, old.indicatorSize = old.moonCountX, old.moonCountY, old.moonCountSize
 		end
@@ -502,6 +538,7 @@ eventFrame:SetScript("OnEvent", function(self, event, arg1)
 		end
 		-- The first Brewmaster glows pointed at every button of the rotation, which was too much (2026-12-30). They are for
 		-- special situations now: the purify limits go up, if they are still the first ones, and the rest is cleared out.
+		-- (Invoke Niuzao's glow came back later the same day, on request; clearing its first look here is still right.)
 		if not old.brewSpecialGlows then
 			old.brewSpecialGlows = true
 			if old.pbGlowAt == 60 and old.pbGlowFullAt == 30 then
@@ -516,8 +553,8 @@ eventFrame:SetScript("OnEvent", function(self, event, arg1)
 				end
 			end
 		end
-		ApplyDefaults(MonroTrackerDB, ns.defaults)
-		ns.db = MonroTrackerDB
+		ApplyDefaults(old, ns.defaults)
+		ns.db = old
 		if ns.InitDisplay then
 			ns.InitDisplay()
 		end
@@ -533,7 +570,7 @@ function ns.PrintHelp()
 	print("  /mtr - open the configuration panel")
 	print("  /mtr unlock - show the text and Moonfire indicator and unlock them for dragging (run again to lock)")
 	print("  /mtr minimap - show or hide the minimap button")
-	print("  /mtr reset - reset all settings and positions to defaults")
+	print("  /mtr reset - reset this character's settings and positions to defaults")
 	print("  /mtr glowdebug - show why the trinket and the Glow page's abilities are or are not glowing")
 	print("  /mtr spy - print your casts and new buffs (to find proc spell IDs); run again to stop")
 	print("  /mtr cddebug - show what the trinket / Heart of the Wild voice reminders see right now")
@@ -555,6 +592,7 @@ end
 -- The one-time changes to saved settings made at login (see ADDON_LOADED), by the name each is noted under once done.
 local MIGRATIONS = { "enrageLogRetired", "urShowWhileReadyV2", "fbActiveLookV2", "dhMetaOffGlowList", "brewSpecialGlows" }
 
+-- This character's settings only; the other characters keep theirs.
 function ns.ResetAll()
 	wipe(ns.db)
 	-- The defaults are already the current ones: without these notes the next login would run the one-time changes again,
@@ -564,7 +602,7 @@ function ns.ResetAll()
 	end
 	ApplyDefaults(ns.db, ns.defaults)
 	ns.SetUnlocked(false)
-	ns.Print("settings reset")
+	ns.Print("this character's settings were reset")
 end
 
 SLASH_MONROTRACKER1 = "/mtr"
