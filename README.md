@@ -1,8 +1,8 @@
 # MonroTracker
 
-World of Warcraft addon: ability trackers, ability glow, absorb icon, trinket reminders and class helpers (Druid, Death Knight, Vengeance Demon Hunter). Copy the `MonroTracker` folder into `World of Warcraft\_retail_\Interface\AddOns\`.
+World of Warcraft addon: ability trackers, ability glow, absorb icon, trinket reminders and class helpers (Druid, Death Knight, Vengeance Demon Hunter, Brewmaster Monk). Copy the `MonroTracker` folder into `World of Warcraft\_retail_\Interface\AddOns\`.
 
-It also has a runic power bar and a Bone Shield tracker for Death Knights, and Fury, Soul Fragments, Voidfall, Untethered Rage, Fiery Brand and Consume Magic displays for Vengeance Demon Hunters (see below). It works on other classes too: the Druid-only features (Bear Form text, Moonfire indicator, Rage panel, Enrage panel,
+It also has a runic power bar and a Bone Shield tracker for Death Knights, and Fury, Soul Fragments, Voidfall, Untethered Rage, Fiery Brand and Consume Magic displays for Vengeance Demon Hunters, and Stagger, Purifying Brew, Celestial Brew, Shuffle and energy displays with button highlights for Brewmaster Monks (see below). It works on other classes too: the Druid-only features (Bear Form text, Moonfire indicator, Rage panel, Enrage panel,
 Heart of the Wild reminder and Apex proc) stay off and disappear from the settings window, while the class-independent ones keep
 working - **Ability trackers**, **Ability glow**, the **External defensives** row, the **Combat potions** row, the **Potion countdown**, the **Absorb shield** icon, the **trinket** voice reminder and action-bar glow, the voice
 selection and the minimap button. (The "Only while Frenzied Regeneration is active" absorb option is Druid-only too.)
@@ -375,6 +375,63 @@ none of them is read by Lua:
 
 Untested in game.
 
+#### Brewmaster Monk: Stagger, brews, Shuffle and button highlights
+Brewmaster only (the pages are there for every Monk, the displays only in the Brewmaster spec). Six pages in the sidebar. As for
+the Demon Hunter, **the rotation itself never glows**; a glow means a special situation. The rotation, the situations and the
+default limits come from twelve Mythic+ keys at +23 and +24 by twelve of the best Brewmasters on Warcraft Logs, in all eight
+dungeons (read 2026-12-30, the first 6 to 10 minutes of each key; all Master of Harmony with Celestial Infusion).
+
+**The rotation to know by heart.** One attack a second, usually in the circle Keg Smash, Breath of Fire, Blackout Kick, Tiger
+Palm. When more than one is ready, the first of this list (counted in those keys: which one they pressed when both were ready):
+1. **Tiger Palm if you just used Blackout Kick** (Blackout Combo doubles its damage): before Breath of Fire in 83% of cases,
+   before Keg Smash in 88%.
+2. **Breath of Fire**: before Keg Smash in 88%. Keg Smash makes it ready again, so it is one Breath per Keg Smash (1,237 of
+   1,239 Breaths came after a new Keg Smash).
+3. **Blackout Kick**: before Keg Smash in 77%. Between Breath and Blackout Kick there is no rule: 55% to 45%, and from 18% to
+   97% by player.
+4. **Keg Smash**: before a plain Tiger Palm in 92%. It also starts most pulls (19 of 24).
+5. **Tiger Palm** without the bonus, only when none of the others is ready.
+6. **Chi Burst** about every 38 s (30 s cooldown) and **Invoke Niuzao** about every 135 s (2 min), where a gap allows; the order
+   stays the same during Niuzao. Expel Harm and Spinning Crane Kick only fill gaps, each about once in two minutes.
+
+Brews cost no attack: Purifying Brew about 8 times a minute, Celestial Infusion about every 20 s. (When Keg Smash is ready is
+not in the log; it is taken from each player's own shortest gaps.)
+
+| Special situation | What they do | What glows |
+| --- | --- | --- |
+| **Empty Barrel** is on you (given by Celestial and Fortifying Brew every time, by the other brews about one time in five) | Keg Smash moves up, level with Breath of Fire and Blackout Kick: before them in about half of the cases instead of 12% and 23%. Tiger Palm after Blackout Kick still comes first (85%). 98% of the barrels were used, 82% within three attacks | **Keg Smash** |
+| **Stagger is very high** | 86% of Purifying Brews come at Heavy Stagger (60%), but it is that high most of the time at these keys. A glow from 60% / 30% with both charges would be lit for 60% of the fight, from 150% / 100% for 21% | **Purifying Brew** from 150%, or from 100% with both charges |
+| **Every Celestial charge in hand** (two with these talents), so the next goes to waste | Both charges in hand for only 14% of the time, about 4 s at once | **Celestial Brew / Infusion**, and its icon turns gold |
+| **Black Ox Brew gives back the most** | No Celestial charge left in 54 of 78 presses, and a Purifying Brew charge spent in nearly all (estimated: charges are not in the log) | **Black Ox Brew** |
+| **Touch of Death can be used on your target** | All twelve use it, when a target can be killed with it | **Touch of Death** |
+
+- **Stagger bar** - your Stagger as a part of your maximum health: green, yellow from 30%, red from 60% (the game's own limits,
+  both adjustable), with a line at each, and a pulsing red border while it is very high. In instanced combat the client can hide
+  Stagger from addons. The bar still works: hidden values may go into status bars, and the colours and the glow lie inside
+  frames that such a bar opens at the limit. The text then shows the amount instead of the percentage, because a hidden number
+  cannot be divided before patch 12.2; from there on it shows the percentage by itself.
+- **Purifying Brew** - an icon with your charges (green all, yellow last, red none) and the time to the next one, and the "purify
+  now" glow on it and on your action bars.
+- **Celestial Brew** - an icon for Celestial Brew or Celestial Infusion, whichever is talented: its cooldown, gold in combat
+  while every charge is in hand, and the time left with a glow of its own while the buff is on you (drawn by the engine, as for Bone Shield).
+- **Shuffle** - works like the Bone Shield tracker: time left, **"REFRESH"** above the icon under 3 seconds, a red pulsing warning
+  icon when it is gone in combat, and a voice, **"Refresh Shuffle"** (`Sounds/Shuffle.ogg`), the moment it drops in combat. The
+  voice has no "about to run out" call: that would need a clock guessed from your casts.
+- **Energy bar** - with a line at 40 (Keg Smash) and an optional glow from the line on.
+- **Button highlights** - the glows from the table, each with its own on/off switch, style and colour (Purifying Brew's are on its
+  page). The Ability glow page can light any other ability, Invoke Niuzao for example, while it is ready.
+  - The Empty Barrel glow is drawn by the game itself, inside an engine aura button on your Keg Smash button, because an addon
+    cannot see that buff in combat. If the game shows its own proc glow there too, switch one of them off.
+  - Touch of Death goes by the client's own "usable" check, since both healths are hidden in combat. The glow stays off until
+    that check has said "no" once, and for good if it says "yes" without a target, so it cannot be lit all the time.
+  - Until 2026-12-30 there was also a "next attack" glow that moved through the rotation, and glows for Invoke Niuzao and Chi
+    Burst while ready. Too much on the screen, so they were taken out.
+- `/mtr brewdebug` shows what every display and glow reads and why a glow is on or off. The same lines are saved in
+  `MonroTrackerDB.brewDiag` 15 seconds into a fight, after it, and at logout or `/reload`.
+
+First seen in game on 2026-12-30: every display was built and Stagger could be read in that fight. The special-situation glows
+(same day) are tested only against a simulated client so far.
+
 ### 6. Enrage panel
 Druid only. A small panel that appears while an enemy carries an enrage you can Soothe and lists those mobs, the one
 enraged longest first, so you know which one to cast it on.
@@ -555,7 +612,7 @@ callouts), so no sound files are needed.
 
 ### Turning features on and off
 Each feature panel has an enable checkbox as its title (Not in Bear Form text, Moonfire proc indicator, Ability
-trackers, Ability glow, Rage panel, Energy bar, Enrage panel, Dispel callouts, External defensives, Combat potions, Potion countdown, Absorb shield, Heart of the Wild ready, Apex proc, Dancing Rune Weapon, Runic power bar, Bone Shield tracker), and the minimap button has **Show minimap button** on the General page. A disabled feature is hidden
+trackers, Ability glow, Rage panel, Energy bar, Enrage panel, Dispel callouts, External defensives, Combat potions, Potion countdown, Absorb shield, Heart of the Wild ready, Apex proc, Dancing Rune Weapon, Runic power bar, Bone Shield tracker, and the six Brewmaster pages), and the minimap button has **Show minimap button** on the General page. A disabled feature is hidden
 completely, including in the unlock/preview mode. Individual trackers can still be toggled on their own, and the trinket's voice and glow have their own checkboxes.
 
 ### Positioning
@@ -585,5 +642,6 @@ unlock/lock, **drag** moves it around the minimap. It can be hidden from the Gen
 | `/mtr potiondebug` | show the potions found in your bags and what the client reports for their cooldowns |
 | `/mtr rpdebug` | show what the client reports for the runic power bar and its glow |
 | `/mtr vengeancedebug` | show what the Fury, Soul Fragments, Voidfall, Untethered Rage, Fiery Brand and Felfire Fist displays read and which Voidfall IDs are on you |
+| `/mtr brewdebug` | show what the Brewmaster displays and button highlights read, and why each glow is on or off |
 | `/mtr energydebug` | show what the client reports for the energy bar and where its split line is |
 | `/mtr enragelog [clear\|on\|off]` | the enrage panel's combat diagnostics, saved on `/reload` |

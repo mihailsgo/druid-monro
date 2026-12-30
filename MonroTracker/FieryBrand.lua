@@ -338,6 +338,7 @@ local EMPTY_TINTS = {
 	red = { 1, 0.15, 0.15 },
 	grey = { 0.6, 0.6, 0.6 },
 }
+ns.EMPTY_TINTS = EMPTY_TINTS -- also used by the brew icons (Brewmaster.lua)
 ns.FIERY_BRAND_EMPTY_LOOKS = {
 	{ key = "red", name = "Red icon" },
 	{ key = "grey", name = "Grey icon" },

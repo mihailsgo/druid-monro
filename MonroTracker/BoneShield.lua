@@ -357,6 +357,8 @@ local function LowFormatter(limit)
 	return ok and f or nil
 end
 
+ns.REFRESH_TEXT, ns.RefreshFormatter = LOW_TEXT, LowFormatter -- the same message on the Shuffle tracker (Brewmaster.lua)
+
 -- Runs once, in the engine's creation window. Both texts sit on the same spot (the middle of `lowAnchor`, wherever that is
 -- moved to later) and say the same, so either limit shows it.
 local function InitLowButton(entry, button, style)

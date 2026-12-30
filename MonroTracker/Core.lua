@@ -219,6 +219,106 @@ ns.defaults = {
 	glowFfStyle = "proc",
 	glowFfColor = { r = 1, g = 0.45, b = 0.1 },
 
+	-- Brewmaster Monk only (Brewmaster.lua)
+	stgEnabled = true, -- Stagger bar: green, yellow from stgModerateAt, red from stgHeavyAt (percent of maximum health, as the game's own)
+	stgWidth = 200,
+	stgHeight = 20,
+	stgMax = 200, -- the bar is full at this percentage of maximum health (top +23/+24 keys: over 100 for 40% of the time, over 200 for 8%)
+	stgModerateAt = 30,
+	stgHeavyAt = 60,
+	stgLines = true, -- a line at each of the two limits
+	stgLightColor = { r = 0.52, g = 0.9, b = 0.52 },
+	stgModerateColor = { r = 1, g = 0.85, b = 0.25 },
+	stgHeavyColor = { r = 1, g = 0.25, b = 0.2 },
+	stgShowText = true, -- percent of maximum health (the amount while the client hides it)
+	stgGlow = true, -- pulsing red border from stgGlowAt
+	stgGlowAt = 150, -- in top +23/+24 keys Stagger is heavy most of the time, so the glow has a limit of its own
+	stgCombatOnly = false,
+	stgX = 0,
+	stgY = -100,
+
+	pbEnabled = true, -- Purifying Brew icon: charges (green all, yellow last, red none) and the next charge
+	pbSize = 48,
+	pbCombatOnly = false,
+	pbCountFontSize = 20,
+	pbShowRecharge = true, -- seconds until the next charge, in the middle
+	pbRechargeFontSize = 18,
+	pbSwipe = true,
+	pbEmptyLook = "red", -- the icon with no charge left: "red", "grey" or "none"
+	pbGlow = true, -- glow while Stagger is high enough and a charge is in hand
+	pbGlowIcon = true, -- ...around the icon
+	pbGlowBars = true, -- ...on the action bar buttons
+	-- In 12 top keys, +23 and +24 (2026-12-30), Stagger is heavy (60%) most of the time: from there on the glow would be lit
+	-- for 60% of the fight. These limits: 21% of the time.
+	pbGlowAt = 150, -- from this much Stagger (percent of maximum health)
+	pbGlowFullAt = 100, -- from this much with every charge in hand
+	pbGlowStyle = "proc", -- one of ns.SOUL_GLOW_STYLES (Vengeance.lua)
+	pbGlowColor = { r = 0.2, g = 1, b = 0.65 },
+	pbGlowScale = 140,
+	pbGlowBright = 2,
+	pbX = -134,
+	pbY = -110,
+
+	cbEnabled = true, -- Celestial Brew or Celestial Infusion icon (the one talented): its cooldown, and the time left on its buff
+	cbSize = 48,
+	cbCombatOnly = false,
+	cbShowTimer = true, -- the buff's time left, in the middle
+	cbTimerFontSize = 22,
+	cbShowRecharge = true, -- the cooldown's seconds, top left
+	cbRechargeFontSize = 14,
+	cbSwipe = true,
+	cbEmptyLook = "grey", -- the icon on cooldown
+	cbGlow = true, -- a glow around the icon while the buff is on you
+	cbGlowStyle = "frame",
+	cbGlowColor = { r = 0.35, g = 0.75, b = 1 },
+	cbGlowScale = 140,
+	cbGlowBright = 2,
+	cbReadyGlow = true, -- in combat, the icon glows gold while every charge is in hand
+	cbX = 134,
+	cbY = -110,
+
+	shEnabled = true, -- Shuffle icon with its time left, drawn by the engine so it works in combat
+	shSize = 44,
+	shCombatOnly = false,
+	shSwipe = true,
+	shShowTimer = true,
+	shTimerFontSize = 18,
+	shLowSeconds = 3, -- low time: the timer turns red and "REFRESH" shows below this many seconds; 0 = never
+	shWarnMissing = true, -- in combat with no Shuffle: a red pulsing warning icon in its place
+	shLowWarn = true, -- in combat, "REFRESH" above the icon below shLowSeconds
+	shLowFontSize = 18,
+	shVoice = true, -- the game says "Refresh Shuffle" when it drops in combat
+	shX = -190,
+	shY = -110,
+
+	hlEnabled = true, -- glows on the action bar buttons for special situations (Purifying Brew's is pbGlow above)
+	hlCombatOnly = true,
+	hlBarrel = true, -- Keg Smash: Empty Barrel is on you
+	hlBarrelStyle = "proc",
+	hlBarrelColor = { r = 1, g = 0.55, b = 0.15 },
+	hlCelestial = true, -- Celestial Brew / Celestial Infusion: every charge in hand
+	hlCelestialStyle = "proc",
+	hlCelestialColor = { r = 1, g = 0.82, b = 0.25 },
+	hlOx = true, -- Black Ox Brew: ready, no Celestial Brew left and a Purifying Brew charge missing
+	hlOxStyle = "proc",
+	hlOxColor = { r = 0.4, g = 0.7, b = 1 },
+	hlTouch = true, -- Touch of Death: ready, and usable on your target
+	hlTouchStyle = "proc",
+	hlTouchColor = { r = 1, g = 0.2, b = 0.2 },
+	hlGlowScale = 140,
+	hlGlowBright = 2,
+
+	bmEnergyEnabled = true, -- energy bar (its own settings: the energy* ones above are the Feral Druid's)
+	bmEnergyWidth = 200,
+	bmEnergyHeight = 14,
+	bmEnergyColor = { r = 1, g = 0.9, b = 0.2 },
+	bmEnergyShowText = true,
+	bmEnergySplit = 40, -- energy value where a line sits (40 = Keg Smash); 0 = no line
+	bmEnergyGlow = false, -- pulsing border from the line on
+	bmEnergyCombatOnly = false,
+	bmEnergyX = 0,
+	bmEnergyY = -124,
+
 	edEnabled = true, -- row of the external defensives other players put on you, drawn by the engine so it works in combat
 	edSize = 48,
 	edMax = 4, -- icons shown at once (1 to 8)
@@ -400,6 +500,22 @@ eventFrame:SetScript("OnEvent", function(self, event, arg1)
 				old.cooldownMemory["spell:187827"] = nil
 			end
 		end
+		-- The first Brewmaster glows pointed at every button of the rotation, which was too much (2026-12-30). They are for
+		-- special situations now: the purify limits go up, if they are still the first ones, and the rest is cleared out.
+		if not old.brewSpecialGlows then
+			old.brewSpecialGlows = true
+			if old.pbGlowAt == 60 and old.pbGlowFullAt == 30 then
+				old.pbGlowAt, old.pbGlowFullAt = nil, nil
+			end
+			for _, k in ipairs({ "hlLoop", "hlNiuzao", "hlChi" }) do
+				old[k], old[k .. "Style"], old[k .. "Color"] = nil, nil, nil
+			end
+			if type(old.cooldownMemory) == "table" then
+				for _, id in ipairs({ 121253, 115181, 205523, 100780 }) do
+					old.cooldownMemory["attack:" .. id] = nil
+				end
+			end
+		end
 		ApplyDefaults(MonroTrackerDB, ns.defaults)
 		ns.db = MonroTrackerDB
 		if ns.InitDisplay then
@@ -431,12 +547,13 @@ function ns.PrintHelp()
 	print("  /mtr absorbdebug - show what the client reports for the absorb icon")
 	print("  /mtr cpdebug - show what the client reports for the combo point bar")
 	print("  /mtr vengeancedebug - show what the Fury, Soul Fragments, Voidfall, Untethered Rage, Felfire Fist and Consume Magic displays read (and which Voidfall IDs are on you)")
+	print("  /mtr brewdebug - show what the Stagger, Purifying Brew, Celestial Brew, Shuffle and energy displays read (Brewmaster Monk)")
 	print("  /mtr energydebug - show what the client reports for the energy bar and where its split line is")
 	print("  /mtr enragelog [clear|on|off] - the enrage panel notes what the client returns in combat; saved on /reload")
 end
 
 -- The one-time changes to saved settings made at login (see ADDON_LOADED), by the name each is noted under once done.
-local MIGRATIONS = { "enrageLogRetired", "urShowWhileReadyV2", "fbActiveLookV2", "dhMetaOffGlowList" }
+local MIGRATIONS = { "enrageLogRetired", "urShowWhileReadyV2", "fbActiveLookV2", "dhMetaOffGlowList", "brewSpecialGlows" }
 
 function ns.ResetAll()
 	wipe(ns.db)
@@ -495,6 +612,8 @@ SlashCmdList["MONROTRACKER"] = function(msg)
 		ns.ComboPointsDebug()
 	elseif cmd == "vengeancedebug" or cmd == "vdhdebug" then
 		ns.VengeanceDebug()
+	elseif cmd == "brewdebug" or cmd == "brewmasterdebug" then
+		ns.BrewmasterDebug()
 	elseif cmd == "energydebug" then
 		ns.EnergyDebug()
 	elseif cmd == "enragelog" or cmd:sub(1, 10) == "enragelog " then

@@ -1502,6 +1502,155 @@ local function BuildFelfirePage()
 	end)
 end
 
+-- Brewmaster Monk pages --------------------------------------------------------
+
+local BREW_COL2 = 215
+
+-- A slider narrowed so two fit in a row with their values.
+local function PairedSlider(c, key, label, x, y, minV, maxV)
+	BoundSlider(c, key, label, x, y, minV, maxV)
+	widgets[key]:SetWidth(150)
+end
+
+-- The look of a brew icon with nothing in hand (red, grey or as it is), with its label, in the second column.
+local function EmptyLookDropdown(c, key, label, y)
+	Label(c, label, BREW_COL2 + 4, y - 6, "GameFontHighlight")
+	widgets[key] = Dropdown(c, BREW_COL2 + 92, y - 2, 110, function()
+		return ns.FIERY_BRAND_EMPTY_LOOKS or {}
+	end, function(item)
+		return ns.db[key] == item.key
+	end, function(item)
+		ns.db[key] = item.key
+	end)
+end
+
+-- A glow's style, colour, size and brightness: `prefix` .. "Style", "Color", "Scale", "Bright".
+local function GlowLookControls(c, prefix, y)
+	GlowStyleDropdown(c, prefix .. "Style", 0, y)
+	widgets[prefix .. "Color"] = ColorSwatch(c, 200, y, function()
+		return ns.db[prefix .. "Color"]
+	end)
+	PairedSlider(c, prefix .. "Scale", "Glow size (percent)", 0, y - 38, 100, 250)
+	PairedSlider(c, prefix .. "Bright", "Glow brightness (1-3)", BREW_COL2, y - 38, 1, 3)
+end
+
+local function BuildStaggerPage()
+	local page = Page("stagger", "Stagger bar",
+		"The damage you are staggering, as a part of your maximum health (Brewmaster Monk). The bar turns yellow and red at the limits below, and can glow while Stagger is very high. Works in combat.")
+	local c = FeaturePanel(page, "stgEnabled", "Show the Stagger bar", 336)
+	BoundCheckbox(c, "stgShowText", "Show the percentage", 0, 0)
+	BoundCheckbox(c, "stgCombatOnly", "Only show in combat", BREW_COL2, 0)
+	BoundCheckbox(c, "stgLines", "Lines at the two limits", 0, -28)
+	BoundCheckbox(c, "stgGlow", "Glow while it is very high", BREW_COL2, -28)
+	PairedSlider(c, "stgWidth", "Width", 0, -66, 50, 600)
+	PairedSlider(c, "stgHeight", "Height", BREW_COL2, -66, 8, 100)
+	PairedSlider(c, "stgModerateAt", "Moderate from (percent)", 0, -114, 5, 100)
+	PairedSlider(c, "stgHeavyAt", "Heavy from (percent)", BREW_COL2, -114, 5, 150)
+	PairedSlider(c, "stgMax", "Bar is full at (percent)", 0, -162, 30, 400)
+	PairedSlider(c, "stgGlowAt", "Glow from (percent)", BREW_COL2, -162, 10, 400)
+	BoundColor(c, "stgLightColor", "Light", 0, -214)
+	BoundColor(c, "stgModerateColor", "Moderate", 90, -214)
+	BoundColor(c, "stgHeavyColor", "Heavy", 200, -214)
+end
+
+local function BuildPurifyingPage()
+	local page = Page("purifying", "Purifying Brew",
+		"An icon with your charges (green all, yellow last, red none) and the time to the next one. A glow on it and on your action bars says when to purify: your Stagger is very high and you have a charge. Works in combat.")
+	local c = FeaturePanel(page, "pbEnabled", "Show the Purifying Brew icon", 212)
+	BoundCheckbox(c, "pbShowRecharge", "Show the next charge's time", 0, 0)
+	BoundCheckbox(c, "pbCombatOnly", "Only show in combat", BREW_COL2, 0)
+	BoundCheckbox(c, "pbSwipe", "Recharge swipe", 0, -28)
+	EmptyLookDropdown(c, "pbEmptyLook", "At 0 charges:", -28)
+	PairedSlider(c, "pbSize", "Icon size", 0, -64, 24, 128)
+	PairedSlider(c, "pbCountFontSize", "Charges text size", BREW_COL2, -64, 8, 64)
+	PairedSlider(c, "pbRechargeFontSize", "Next charge text size", 0, -108, 8, 64)
+
+	local g = Panel(page, "Glow when to purify", function()
+		return ns.db.pbGlow
+	end, function(v)
+		ns.db.pbGlow = v
+	end)
+	g:SetPoint("TOPLEFT", c:GetParent(), "BOTTOMLEFT", 0, -12)
+	g:SetPoint("TOPRIGHT", c:GetParent(), "BOTTOMRIGHT", 0, -12)
+	g:SetHeight(230)
+	widgets.pbGlow = g.toggle
+	BoundCheckbox(g.content, "pbGlowIcon", "On the icon", 0, 0)
+	BoundCheckbox(g.content, "pbGlowBars", "On your action bars", BREW_COL2, 0)
+	PairedSlider(g.content, "pbGlowAt", "From Stagger (percent)", 0, -36, 1, 300)
+	PairedSlider(g.content, "pbGlowFullAt", "With all charges, from", BREW_COL2, -36, 1, 300)
+	GlowLookControls(g.content, "pbGlow", -88)
+end
+
+local function BuildCelestialPage()
+	local page = Page("celestial", "Celestial Brew",
+		"An icon for Celestial Brew or Celestial Infusion, whichever you have talented: its cooldown, and the time left with a glow while its buff is on you. The game itself draws the buff, so it works in combat.")
+	local c = FeaturePanel(page, "cbEnabled", "Show the Celestial Brew icon", 358)
+	BoundCheckbox(c, "cbShowTimer", "Show the buff's time left", 0, 0)
+	BoundCheckbox(c, "cbCombatOnly", "Only show in combat", BREW_COL2, 0)
+	BoundCheckbox(c, "cbShowRecharge", "Cooldown's time (top left)", 0, -28)
+	BoundCheckbox(c, "cbSwipe", "Cooldown swipe", BREW_COL2, -28)
+	BoundCheckbox(c, "cbReadyGlow", "Gold with all charges, in combat", 0, -56)
+	EmptyLookDropdown(c, "cbEmptyLook", "On cooldown:", -56)
+	PairedSlider(c, "cbSize", "Icon size", 0, -92, 24, 128)
+	PairedSlider(c, "cbTimerFontSize", "Buff time text size", BREW_COL2, -92, 8, 64)
+	PairedSlider(c, "cbRechargeFontSize", "Cooldown text size", 0, -136, 8, 48)
+	BoundCheckbox(c, "cbGlow", "Glow while its buff is on you", 0, -184)
+	GlowLookControls(c, "cbGlow", -216)
+end
+
+local function BuildShufflePage()
+	local page = Page("shuffle", "Shuffle",
+		"Your Shuffle buff with its time left, and warnings in combat, as on the Bone Shield tracker: \"REFRESH\" when little time is left, a red pulsing icon and a voice when it is gone.")
+	local c = FeaturePanel(page, "shEnabled", "Show the Shuffle tracker", 270)
+	BoundCheckbox(c, "shShowTimer", "Show the time left", 0, 0)
+	BoundCheckbox(c, "shCombatOnly", "Only show in combat", BREW_COL2, 0)
+	BoundCheckbox(c, "shSwipe", "Swipe on the icon", 0, -28)
+	BoundCheckbox(c, "shWarnMissing", "Warn if missing in combat", BREW_COL2, -28)
+	BoundCheckbox(c, "shLowWarn", "\"REFRESH\" if low in combat", 0, -56)
+	BoundCheckbox(c, "shVoice", "Say \"Refresh Shuffle\"", BREW_COL2, -56)
+	PairedSlider(c, "shSize", "Icon size", 0, -94, 24, 128)
+	PairedSlider(c, "shTimerFontSize", "Time text size", BREW_COL2, -94, 8, 64)
+	PairedSlider(c, "shLowSeconds", "Low below (seconds)", 0, -138, 0, 10)
+	PairedSlider(c, "shLowFontSize", "REFRESH text size", BREW_COL2, -138, 8, 64)
+	local test = ActionButton(c, "Test voice", 100, function()
+		ns.TestShuffleSound()
+	end)
+	test:SetPoint("TOPLEFT", 0, -182)
+end
+
+local function BuildBrewGlowPage()
+	local page = Page("brewglow", "Button highlights",
+		"Glows on your action bars for special situations only; the rotation itself never glows. Purifying Brew's glow is on its own page. The Ability glow page can light any other ability while it is ready.")
+	local c = FeaturePanel(page, "hlEnabled", "Highlight special situations", 378)
+	local function Row(key, label, y)
+		BoundCheckbox(c, key, label, 0, y)
+		GlowStyleDropdown(c, key .. "Style", 30, y - 28)
+		widgets[key .. "Color"] = ColorSwatch(c, 230, y - 28, function()
+			return ns.db[key .. "Color"]
+		end)
+	end
+	Row("hlBarrel", "Keg Smash: you have Empty Barrel (stronger Keg Smash)", 0)
+	Row("hlCelestial", "Celestial Brew or Infusion: every charge in hand", -62)
+	Row("hlOx", "Black Ox Brew: Celestial and a Purifying charge are used up", -124)
+	Row("hlTouch", "Touch of Death: usable on your target", -186)
+	BoundCheckbox(c, "hlCombatOnly", "Only in combat", 0, -250)
+	PairedSlider(c, "hlGlowScale", "Glow size (percent)", 0, -288, 100, 250)
+	PairedSlider(c, "hlGlowBright", "Glow brightness (1-3)", BREW_COL2, -288, 1, 3)
+end
+
+local function BuildBrewEnergyPage()
+	local page = Page("brewenergy", "Energy bar",
+		"Your energy as a bar (Brewmaster Monk), with a line at an energy value you choose: 40 is what Keg Smash costs. The bar can glow from that line on.")
+	local c = FeaturePanel(page, "bmEnergyEnabled", "Show the energy bar", 290)
+	BoundCheckbox(c, "bmEnergyShowText", "Show the energy number", 0, 0)
+	BoundCheckbox(c, "bmEnergyCombatOnly", "Only show in combat", BREW_COL2, 0)
+	BoundCheckbox(c, "bmEnergyGlow", "Glow from the line on", 0, -28)
+	PairedSlider(c, "bmEnergyWidth", "Width", 0, -66, 50, 600)
+	PairedSlider(c, "bmEnergyHeight", "Height", BREW_COL2, -66, 8, 100)
+	PairedSlider(c, "bmEnergySplit", "Line at (energy, 0 = none)", 0, -114, 0, 120)
+	BoundColor(c, "bmEnergyColor", "Color", 0, -166)
+end
+
 -- Bone Shield page (Death Knight) ----------------------------------------------
 
 local function BuildBoneShieldPage()
@@ -2345,6 +2494,26 @@ local function BuildMainPanel()
 		end)
 		Nav("glowlook", "Glow look")
 	end
+	if ns.IsMonk() then
+		Nav("stagger", "Stagger bar", function()
+			return ns.db.stgEnabled
+		end)
+		Nav("purifying", "Purifying Brew", function()
+			return ns.db.pbEnabled or ns.db.pbGlow
+		end)
+		Nav("celestial", "Celestial Brew", function()
+			return ns.db.cbEnabled
+		end)
+		Nav("shuffle", "Shuffle", function()
+			return ns.db.shEnabled
+		end)
+		Nav("brewenergy", "Energy bar", function()
+			return ns.db.bmEnergyEnabled
+		end)
+		Nav("brewglow", "Button highlights", function()
+			return ns.db.hlEnabled
+		end)
+	end
 	Nav("extdef", "External defensives", function()
 		return ns.db.edEnabled
 	end)
@@ -2412,6 +2581,14 @@ local function BuildMainPanel()
 		SafeBuild(BuildSoulGlowPage, "BuildSoulGlowPage")
 		SafeBuild(BuildMetaGlowPage, "BuildMetaGlowPage")
 		SafeBuild(BuildGlowLookPage, "BuildGlowLookPage")
+	end
+	if ns.IsMonk() then
+		SafeBuild(BuildStaggerPage, "BuildStaggerPage")
+		SafeBuild(BuildPurifyingPage, "BuildPurifyingPage")
+		SafeBuild(BuildCelestialPage, "BuildCelestialPage")
+		SafeBuild(BuildShufflePage, "BuildShufflePage")
+		SafeBuild(BuildBrewEnergyPage, "BuildBrewEnergyPage")
+		SafeBuild(BuildBrewGlowPage, "BuildBrewGlowPage")
 	end
 	SafeBuild(BuildExtDefPage, "BuildExtDefPage")
 	SafeBuild(BuildPotionsPage, "BuildPotionsPage")

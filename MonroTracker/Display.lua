@@ -20,6 +20,10 @@ function ns.IsDemonHunter()
 	return select(2, UnitClass("player")) == "DEMONHUNTER"
 end
 
+function ns.IsMonk()
+	return select(2, UnitClass("player")) == "MONK"
+end
+
 -- True while the user is positioning or styling: elements show regardless of game state.
 function ns.IsPreview()
 	return ns.unlocked or ns.configOpen
@@ -162,6 +166,9 @@ function ns.Apply()
 			ns.Print("Vengeance displays error: " .. tostring(err))
 		end
 	end
+	if ns.ApplyBrewmaster then
+		ns.ApplyBrewmaster()
+	end
 	if ns.ApplyExtDef then
 		ns.ApplyExtDef()
 	end
@@ -252,6 +259,12 @@ function ns.InitDisplay()
 		local ok, err = pcall(ns.InitVengeance)
 		if not ok then
 			ns.Print("Vengeance displays failed to start: " .. tostring(err))
+		end
+	end
+	if ns.IsMonk() and ns.InitBrewmaster then
+		local ok, err = pcall(ns.InitBrewmaster)
+		if not ok then
+			ns.Print("Brewmaster displays failed to start: " .. tostring(err))
 		end
 	end
 	if ns.InitExtDef then

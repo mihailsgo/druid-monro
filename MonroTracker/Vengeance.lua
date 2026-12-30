@@ -111,7 +111,8 @@ local function MakeGateGlow(owner, list, r, g, b)
 	return glow, anim
 end
 
-local function SetGate(glow, anim, list, on, at, value)
+-- `width` (optional): how far below `at` the bars start to fill, for values far larger than Fury (Stagger is in health).
+local function SetGate(glow, anim, list, on, at, value, width)
 	if not on then
 		glow:Hide()
 		return
@@ -121,7 +122,7 @@ local function SetGate(glow, anim, list, on, at, value)
 		anim:Play()
 	end
 	for _, s in ipairs(list) do
-		s:SetMinMaxValues(at - 0.5, at)
+		s:SetMinMaxValues(at - (width or 0.5), at)
 		s:SetValue(value)
 	end
 end
@@ -130,21 +131,25 @@ end
 -- large number of errors" warning, so each part prints its first error in chat, keeps the latest in
 -- MonroTrackerDB.vengeanceErrors (and /mtr vengeancedebug), and after MAX_FAILS errors in a row rests for PAUSE seconds,
 -- then tries again. (It used to stop until /reload: one refused call in a dungeon froze the fragment glows for the rest
--- of the session, 2026-12-14.)
+-- of the session, 2026-12-14.) `who` (optional) is another file's own label, saved-errors key, debug command and guard list
+-- (Brewmaster.lua).
 local MAX_FAILS = 10
 local PAUSE = 10
 local guards = {}
+local VENGEANCE = { label = "Vengeance", store = "vengeanceErrors", command = "vengeancedebug", guards = guards }
 
-local function Remember(name, err, count)
+local function Remember(name, err, count, who)
+	local store = (who or VENGEANCE).store
 	if MonroTrackerDB then
-		MonroTrackerDB.vengeanceErrors = MonroTrackerDB.vengeanceErrors or {}
-		MonroTrackerDB.vengeanceErrors[name] = { err = tostring(err), count = count, when = date and date("%Y-%m-%d %H:%M:%S") }
+		MonroTrackerDB[store] = MonroTrackerDB[store] or {}
+		MonroTrackerDB[store][name] = { err = tostring(err), count = count, when = date and date("%Y-%m-%d %H:%M:%S") }
 	end
 end
 
-local function Guard(name, fn)
+local function Guard(name, fn, who)
+	who = who or VENGEANCE
 	local st = { name = name, fails = 0, total = 0, pauses = 0 }
-	guards[#guards + 1] = st
+	who.guards[#who.guards + 1] = st
 	return function(...)
 		if st.pausedUntil then
 			if GetTime() < st.pausedUntil then
@@ -160,16 +165,17 @@ local function Guard(name, fn)
 		st.fails = st.fails + 1
 		st.total = st.total + 1
 		st.err = tostring(err)
-		Remember(name, st.err, st.total)
+		Remember(name, st.err, st.total, who)
 		if st.total == 1 then
-			ns.Print(("Vengeance %s failed: %s"):format(name, st.err))
+			ns.Print(("%s %s failed: %s"):format(who.label, name, st.err))
 		end
 		if st.fails >= MAX_FAILS then
 			st.fails = 0
 			st.pauses = st.pauses + 1
 			st.pausedUntil = GetTime() + PAUSE
 			if st.pauses == 1 then
-				ns.Print(("Vengeance %s keeps failing, retrying every %d s (/mtr vengeancedebug for details)"):format(name, PAUSE))
+				ns.Print(("%s %s keeps failing, retrying every %d s (/mtr %s for details)"):format(who.label, name, PAUSE,
+					who.command))
 			end
 		end
 	end
@@ -777,9 +783,9 @@ local function GlowLook(look)
 end
 
 -- Room around a button for its glows, so the clip frames never cut a glow off.
-local function GlowMargin(button)
+local function GlowMargin(button, look)
 	local w, h = button:GetSize()
-	local scale, _, thick = GlowLook()
+	local scale, _, thick = GlowLook(look)
 	return math.max(w, h) * math.max(0.45, (1.8 * scale - 1) / 2) + thick + 4
 end
 
@@ -2340,9 +2346,13 @@ end
 
 -- Entry points ---------------------------------------------------------------------------------------------------------
 
--- Shared with FieryBrand.lua and ConsumeMagic.lua, which load after this file.
+-- Shared with FieryBrand.lua, ConsumeMagic.lua and Brewmaster.lua, which load after this file.
 ns.VengeanceKit = {
 	Guard = Guard,
+	MakeGateGlow = MakeGateGlow,
+	SetGate = SetGate,
+	BarSpells = BarSpells,
+	GlowMargin = GlowMargin,
 	UnlockBg = UnlockBg,
 	GlowVisual = GlowVisual,
 	StyleVisual = StyleVisual,

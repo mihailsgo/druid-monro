@@ -2,7 +2,7 @@ local ADDON_NAME, ns = ...
 
 -- Voice reminders: says "Trinket ready" / "Heart of the Wild ready" when the cooldown comes back, "Apex" when
 -- Wild Guardian procs, "Weapon" when Dancing Rune Weapon comes up and "Refresh Bone Shield" when Bone Shield drops, falls
--- under 5 stacks or is about to run out in combat.
+-- under 5 stacks or is about to run out in combat, "Refresh Shuffle" when a Brewmaster's Shuffle drops in combat.
 
 local HEART_OF_THE_WILD_IDS = {
 	1261867, -- Midnight
@@ -210,7 +210,7 @@ function ns.TrinketCooling()
 	end
 end
 
--- Aura callouts: "Apex" (Druid), "Weapon" and "Refresh Bone Shield" (Blood Death Knight) -----------------------
+-- Aura callouts: "Apex" (Druid), "Weapon" and "Refresh Bone Shield" (Blood Death Knight), "Refresh Shuffle" (Brewmaster) -----------------------
 
 -- Since 12.1 addons cannot see auras appear, but the engine can play a sound file when a given aura lands on a unit.
 -- So each callout is a baked clip (Zira voice) the engine plays itself; the text-to-speech path below is only the
@@ -220,6 +220,7 @@ local SOUND_DIR = "Interface\\AddOns\\" .. ADDON_NAME .. "\\Sounds\\"
 ns.APEX_SOUND = SOUND_DIR .. "Apex.ogg"
 ns.WEAPON_SOUND = SOUND_DIR .. "Weapon.ogg"
 ns.BONE_SOUND = SOUND_DIR .. "BoneShield.ogg"
+ns.SHUFFLE_SOUND = SOUND_DIR .. "Shuffle.ogg"
 
 local PROC_DEBOUNCE = 1 -- the summon cast and the buff arrive together; speak once
 
@@ -275,6 +276,20 @@ local procs = {
 	},
 }
 local boneProc, ossuaryProc = procs[#procs - 1], procs[#procs]
+-- Shuffle falling off a Brewmaster, as Bone Shield above (combat logs: it does drop in fights).
+local shuffleProc = {
+	text = "Refresh Shuffle",
+	file = ns.SHUFFLE_SOUND,
+	buff = 215479,
+	casts = {},
+	trigger = "Removed",
+	combatOnly = true,
+	enabled = function()
+		local db = ns.db
+		return ns.IsBrewmaster ~= nil and ns.IsBrewmaster() and db.shEnabled and db.shVoice
+	end,
+}
+procs[#procs + 1] = shuffleProc
 local OSSUARY_TALENT = 219786
 
 local function ProcName(p)
@@ -385,15 +400,31 @@ function ns.ApplyAuraSounds()
 	end
 end
 
--- The Test button: a muted clip would stay silent, so it is let through for the length of the clip.
-function ns.TestBoneSound()
-	testingFiles[ns.BONE_SOUND] = true
+-- The Test buttons: a muted clip would stay silent, so it is let through for the length of the clip.
+local function TestSound(file)
+	testingFiles[file] = true
 	SyncMutes()
-	PlaySoundFile(ns.BONE_SOUND, "Master")
+	PlaySoundFile(file, "Master")
 	C_Timer.After(2, function()
-		testingFiles[ns.BONE_SOUND] = nil
+		testingFiles[file] = nil
 		SyncMutes()
 	end)
+end
+
+function ns.TestBoneSound()
+	TestSound(ns.BONE_SOUND)
+end
+
+function ns.TestShuffleSound()
+	TestSound(ns.SHUFFLE_SOUND)
+end
+
+-- For /mtr brewdebug.
+function ns.ShuffleVoiceStatus()
+	local p = shuffleProc
+	return ("voice when it drops: %s; engine sound %s%s; clip %s"):format(p.enabled() and "on" or "off",
+		p.handle and "registered" or "NOT registered", p.error and (" (" .. p.error .. ")") or "",
+		mutedFiles[p.file] and "muted (out of combat)" or "audible")
 end
 
 -- Bone Shield about to run out: a clock of our own ------------------------------------------------------------
