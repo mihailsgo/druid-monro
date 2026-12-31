@@ -59,6 +59,95 @@ local function IsSecret(v)
 	return issecretvalue ~= nil and issecretvalue(v)
 end
 
+-- What typed names are compared by: no capitals or punctuation ("tigers" finds Tiger's Lust), single spaces.
+local function PlainName(text)
+	return strtrim((text:lower():gsub("[',.:!]", ""):gsub("[%s%-]+", " ")))
+end
+
+-- How well a name fits what was typed (0 best), or nil when it does not contain it. Both plain.
+local function MatchRank(name, typed)
+	local at = name:find(typed, 1, true)
+	if not at then
+		return nil
+	elseif at == 1 then
+		return name == typed and 0 or 1
+	end
+	return name:find(" " .. typed, 1, true) and 2 or 3 -- the start of a later word before the middle of one
+end
+
+-- Calls visit(name, spellID, icon, offSpec) for every ability in the spellbook, passives left out.
+local function EachKnownSpell(visit)
+	local book, bank, types = C_SpellBook, Enum.SpellBookSpellBank, Enum.SpellBookItemType
+	if not (book and book.GetSpellBookItemInfo and book.GetSpellBookSkillLineInfo and bank and types) then
+		return
+	end
+	for tab = 1, book.GetNumSpellBookSkillLines() or 0 do
+		local line = book.GetSpellBookSkillLineInfo(tab)
+		if line and not line.shouldHide then
+			for slot = line.itemIndexOffset + 1, line.itemIndexOffset + line.numSpellBookItems do
+				local item = book.GetSpellBookItemInfo(slot, bank.Player)
+				if item and item.itemType == types.Spell and not item.isPassive then
+					visit(item.name, item.spellID or item.actionID, item.iconID, item.isOffSpec)
+				elseif item and item.itemType == types.Flyout and GetFlyoutInfo and GetFlyoutSlotInfo then
+					local _, _, slots = GetFlyoutInfo(item.actionID)
+					for i = 1, slots or 0 do
+						local id, _, known, name = GetFlyoutSlotInfo(item.actionID, i)
+						if known then
+							visit(name, id, C_Spell.GetSpellTexture(id), item.isOffSpec)
+						end
+					end
+				end
+			end
+		end
+	end
+end
+
+-- The abilities you know with `input` anywhere in their name, best fit first: { { id, name, icon }, ... }. A full name
+-- or a spell ID gives that spell first, in the spellbook or not. Of equal fits, your current spec's come first.
+function ns.FindSpells(input)
+	local typed = PlainName(tostring(input or ""))
+	local matches, byName = {}, {}
+	if typed == "" then
+		return matches
+	end
+	local function Add(name, id, icon, offSpec, rank)
+		local key = PlainName(name)
+		local m = byName[key]
+		if m and not (m.offSpec and not offSpec) then
+			return
+		elseif not m then
+			m = {}
+			byName[key] = m
+			matches[#matches + 1] = m
+		end
+		m.id, m.name, m.icon, m.offSpec, m.rank = id, name, icon, offSpec, rank
+	end
+
+	local id, name, icon = ns.ResolveSpell(input)
+	if id and not IsSecret(name) then
+		Add(name, id, icon, false, 0)
+	end
+	EachKnownSpell(function(bookName, bookID, bookIcon, offSpec)
+		if not bookName or IsSecret(bookName) or not bookID then
+			return
+		end
+		local rank = MatchRank(PlainName(bookName), typed)
+		if rank then
+			-- By its full name when the client finds it so, so a part of the name and all of it give the same spell ID.
+			Add(bookName, ns.ResolveSpell(bookName) or bookID, bookIcon, offSpec and true or false, rank)
+		end
+	end)
+	table.sort(matches, function(a, b)
+		if a.rank ~= b.rank then
+			return a.rank < b.rank
+		elseif a.offSpec ~= b.offSpec then
+			return b.offSpec
+		end
+		return a.name < b.name
+	end)
+	return matches
+end
+
 -- What the client says about an ability, or nil when it hides the answer (in combat, since Midnight, it hides most
 -- cooldowns or reports them as ready). Charge abilities give { max, cur, start, dur }, the others { start, dur, gcd }.
 local function Read(spellID)

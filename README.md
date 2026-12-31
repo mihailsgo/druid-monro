@@ -54,7 +54,8 @@ overlay for Moonfire, with the Galactic Guardian aura as a fallback.
 Has its own page, with the tracker list on the left and the selected tracker's settings on the right. Each tracker shows a text while its ability has no charge or is on
 cooldown (e.g. "NO CHARGE", "NO KICK"). Create up to 10 independent trackers, each with its own:
 
-- **Ability** - spell name (of a spell you know) or spell ID.
+- **Ability** - spell name (of a spell you know), part of one, or spell ID. The abilities that fit are listed under the box
+  as you type: Enter takes the first, a click any of them (see **Ability glow** below).
 - **Text**, **font**, **color**, **font size**, **outline**.
 - **Location** - drag it. Trackers can be enabled/disabled or removed individually.
 
@@ -93,9 +94,12 @@ your casts had a hidden spell ID.
 
 ### 4. Ability glow
 Works on every class. The **Ability glow** page keeps a list of abilities for the character you are playing (its first list is
-what its class had in the old shared settings) with no limit on its size. Type a spell name (of a spell you know) or
-spell ID and press Enter to add it; each row has a checkbox to switch that ability off without removing it, and a
-**Remove** button. The status column shows live whether the ability is **ready**, **ready - not enough to cast**, **on
+what its class had in the old shared settings) with no limit on its size. Type a spell name (of a spell you know), part
+of one, or a spell ID: the abilities that fit are listed under the box as you type. Enter adds the first one, a click adds
+any of them, so "invoke ni" and Enter adds Invoke Niuzao, the Black Ox. Capitals and punctuation do not matter; names
+that start with what you typed come first, and your current spec's abilities before your other specs'. Leaving the box
+without Enter adds only a full name or an ID, never a guess. Each row of the list has a checkbox to switch that ability
+off without removing it, and a **Remove** button. The status column shows live whether the ability is **ready**, **ready - not enough to cast**, **on
 cooldown** or **not known**.
 
 While an ability can be used, every action-bar button that casts it glows with the same Blizzard proc glow as the trinket,

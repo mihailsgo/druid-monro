@@ -18,20 +18,16 @@ function ns.GlowList()
 	return all[class]
 end
 
--- Adds an ability by name or ID. Returns spellID, or nil plus a reason.
-function ns.AddGlowSpell(input)
-	local id = ns.ResolveSpell(input)
-	if not id then
-		return nil, "notfound"
-	end
+-- Adds an ability. Returns false when it is in the list already.
+function ns.AddGlowSpell(id)
 	local list = ns.GlowList()
 	for _, entry in ipairs(list) do
 		if entry.spellID == id then
-			return id, "duplicate"
+			return false
 		end
 	end
 	list[#list + 1] = { spellID = id, enabled = true }
-	return id
+	return true
 end
 
 function ns.GlowSpellIDs()

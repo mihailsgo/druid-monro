@@ -278,6 +278,122 @@ local function Panel(parent, title, get, set)
 	return p
 end
 
+local SUGGEST_ROWS = 6
+local SUGGEST_ROW_HEIGHT = 22
+
+-- The abilities whose name contains what is typed in `edit`, listed under it: the first is the one Enter takes, a click
+-- takes any (onPick gets its spell ID). Call list:Update(text) as the text changes.
+local function SpellSuggestions(edit, width, onPick)
+	local list = CreateFrame("Frame", nil, edit)
+	list:SetFrameStrata("FULLSCREEN_DIALOG") -- over the controls below the box, like a dropdown's menu
+	list:SetIgnoreParentAlpha(true) -- readable on a page that is dimmed because its feature is off
+	list:SetPoint("TOPLEFT", edit, "BOTTOMLEFT", -6, 0)
+	list:SetWidth(width)
+	list:EnableMouse(true)
+	local bg = list:CreateTexture(nil, "BACKGROUND")
+	bg:SetAllPoints()
+	bg:SetColorTexture(0.06, 0.06, 0.06, 0.97)
+	Border(list, 1, 1, 1, 0.3)
+	list:Hide()
+	list:SetScript("OnHide", list.Hide) -- closed with its page, so it is not there again when the page is
+
+	local rows = {}
+	for i = 1, SUGGEST_ROWS do
+		local row = CreateFrame("Button", nil, list)
+		row:SetHeight(SUGGEST_ROW_HEIGHT)
+		row:SetPoint("TOPLEFT", 2, -2 - (i - 1) * SUGGEST_ROW_HEIGHT)
+		row:SetPoint("TOPRIGHT", -2, -2 - (i - 1) * SUGGEST_ROW_HEIGHT)
+		local hover = row:CreateTexture(nil, "HIGHLIGHT")
+		hover:SetAllPoints()
+		hover:SetColorTexture(1, 1, 1, 0.12)
+		row.icon = row:CreateTexture(nil, "ARTWORK")
+		row.icon:SetSize(18, 18)
+		row.icon:SetPoint("LEFT", 4, 0)
+		row.name = row:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+		row.name:SetPoint("LEFT", row.icon, "RIGHT", 6, 0)
+		row.name:SetPoint("RIGHT", i == 1 and -42 or -6, 0) -- the first one has "Enter" at its end
+		row.name:SetJustifyH("LEFT")
+		row.name:SetWordWrap(false)
+		row:SetScript("OnClick", function(self)
+			onPick(self.spellID)
+		end)
+		rows[i] = row
+	end
+	local first = rows[1]:CreateTexture(nil, "BACKGROUND")
+	first:SetAllPoints()
+	first:SetColorTexture(1, 0.82, 0, 0.2)
+	local key = rows[1]:CreateFontString(nil, "ARTWORK", "GameFontDisable")
+	key:SetPoint("RIGHT", -6, 0)
+	key:SetText("Enter")
+
+	function list:Update(text)
+		local matches = ns.FindSpells(text)
+		for i, row in ipairs(rows) do
+			local m = matches[i]
+			if m then
+				row.spellID = m.id
+				row.icon:SetTexture(m.icon or 134400)
+				row.name:SetText(m.name)
+			end
+			row:SetShown(m ~= nil)
+		end
+		self:SetHeight(4 + math.min(#matches, SUGGEST_ROWS) * SUGGEST_ROW_HEIGHT)
+		self:SetShown(#matches > 0)
+	end
+	return list
+end
+
+-- A text box for an ability: its name, part of it, or a spell ID, with the abilities that fit listed under it.
+--   onCommit(text, id) - one was taken from the list (Enter or a click), or, with no id, the box was left: a part of a name
+--                        is no more than a guess then, so it should not count
+--   onEdit()           - the text is being changed
+--   current()          - optional: the text the box rests at, which is nothing to look up
+local function SpellBox(parent, x, y, width, listWidth, onCommit, onEdit, current)
+	local edit, list
+	edit = TextBox(parent, x, y, width, 60, function(text)
+		if list:IsVisible() and list:IsMouseOver() then
+			return -- the click that took the focus is on its way to the list
+		end
+		list:Hide()
+		onCommit(text)
+	end, function(text)
+		onEdit()
+		list:Update(text)
+	end)
+	local function Take(id)
+		list:Hide()
+		onCommit(edit:GetText(), id)
+		edit:ClearFocus()
+	end
+	list = SpellSuggestions(edit, listWidth, Take)
+	local function Resting()
+		return current ~= nil and edit:GetText() == current()
+	end
+	edit:SetScript("OnEnterPressed", function(self)
+		local best = not Resting() and ns.FindSpells(self:GetText())[1]
+		if best then
+			Take(best.id)
+		else
+			list:Hide()
+			self:ClearFocus()
+		end
+	end)
+	edit:SetScript("OnEscapePressed", function(self)
+		list:Hide()
+		self:ClearFocus()
+	end)
+	edit:SetScript("OnEditFocusGained", function(self)
+		onEdit()
+		if not Resting() then
+			list:Update(self:GetText())
+		end
+	end)
+	edit.suggestions = list
+	return edit
+end
+
+local SPELL_NOT_FOUND = "|cffff5555Spell not found|r - type the name of a spell you know, or part of it, or its ID"
+
 local content -- right-hand area that holds the pages
 local pages = {}
 local currentPage = "general"
@@ -599,7 +715,7 @@ local function BuildTrackerPage()
 	emptyHint:ClearAllPoints()
 	emptyHint:SetPoint("CENTER", ed, "CENTER")
 
-	Label(c, "Ability (name or spell ID)", 0, 0)
+	Label(c, "Ability (name, part of it, or ID)", 0, 0)
 	local status = c:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
 	status:SetPoint("TOPLEFT", 0, -50)
 	status:SetPoint("TOPRIGHT", 0, -50)
@@ -613,32 +729,36 @@ local function BuildTrackerPage()
 			status:SetText("|cffff5555No ability selected|r - type a spell you know and press Enter")
 		end
 	end
-	local ability = TextBox(c, 8, -18, 250, 60, function(input)
+	local function CurrentName()
+		local t = T()
+		return t.spellID and C_Spell.GetSpellName(t.spellID) or ""
+	end
+	local ability
+	ability = SpellBox(c, 8, -18, 250, 256, function(input, id)
 		local t = T()
 		if t == EMPTY then
 			return
 		end
-		-- Left as it was: looking the name up again could find another version of the spell than the ID entered.
-		if t.spellID and strtrim(input) == C_Spell.GetSpellName(t.spellID) then
-			ShowStatus()
+		-- The same ability by name leaves it as it was: looking the name up again could find another version of the spell
+		-- than the ID entered.
+		local name = id and C_Spell.GetSpellName(id) or strtrim(input)
+		if t.spellID and name == CurrentName() and not tonumber(input) then
+			ability:Refresh()
 			return
 		end
-		local id = ns.ResolveSpell(input)
-		if id then
-			t.spellID = id
-		elseif strtrim(input) ~= "" then
-			status:SetText("|cffff5555Spell not found|r - use the exact name of a spell you know, or its ID")
+		id = id or ns.ResolveSpell(input)
+		if not id and strtrim(input) ~= "" then
+			status:SetText(ns.FindSpells(input)[1] and "|cffffaa00Not changed|r - press Enter in the box to pick it" or SPELL_NOT_FOUND)
 			return
-		else
-			t.spellID = nil
 		end
-		ShowStatus()
+		t.spellID = id
+		ability:Refresh()
 		ns.Apply()
 		UpdateListButtons()
-	end)
+	end, ShowStatus, CurrentName)
 	ability.Refresh = function(self)
-		local t = T()
-		self:SetText(t.spellID and C_Spell.GetSpellName(t.spellID) or "")
+		self.suggestions:Hide()
+		self:SetText(CurrentName())
 		self:SetCursorPosition(0)
 		ShowStatus()
 	end
@@ -798,32 +918,31 @@ local function BuildGlowPage()
 	widgets.glowEnabled = p.toggle
 	local c = p.content
 
-	Label(c, "Add an ability (name or spell ID)", 0, 0)
+	Label(c, "Add an ability (its name or part of it, or spell ID)", 0, 0)
 	local status = c:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
 	status:SetPoint("TOPLEFT", 270, -22)
 	status:SetPoint("TOPRIGHT", 0, -22)
 	status:SetJustifyH("LEFT")
 	local add
-	add = TextBox(c, 8, -18, 250, 60, function(input)
+	add = SpellBox(c, 8, -18, 250, 320, function(input, id)
 		if strtrim(input) == "" then
 			return
 		end
-		local id, problem = ns.AddGlowSpell(input)
+		id = id or ns.ResolveSpell(input)
 		if not id then
-			status:SetText("|cffff5555Spell not found|r - use the exact name of a spell you know, or its ID")
+			status:SetText(ns.FindSpells(input)[1] and "|cffffaa00Not added|r - press Enter in the box to add it" or SPELL_NOT_FOUND)
 			return
 		end
 		add:SetText("")
-		if problem == "duplicate" then
-			status:SetText("|cffffaa00Already in the list|r")
-		else
+		if ns.AddGlowSpell(id) then
 			status:SetText(("|cff33ff99Added|r |T%s:16|t %s"):format(tostring(C_Spell.GetSpellTexture(id) or 134400),
 				C_Spell.GetSpellName(id) or id))
+		else
+			status:SetText("|cffffaa00Already in the list|r")
 		end
 		ns.Apply()
 		ns.RefreshConfig()
-	end)
-	add:SetScript("OnEditFocusGained", function()
+	end, function()
 		status:SetText("")
 	end)
 
